@@ -44,9 +44,9 @@ export function ProjectView({ project, back, layout = "page" }: ShellProps & { p
   const host = useContentHost();
   return <ReadingLayout back={back} layout={layout} header={<>
     <p className="reading-kicker">{host.sections?.projects?.title ?? "开源项目"}</p>
-    <h1>{project.name}</h1>
+    <h1>{project.title}</h1>
     <PublicationTime metadata={project} />
-    {project.description && <p className="text-[var(--color-text-muted)] mb-4">{project.description}</p>}
+    {project.summary && <p className="text-[var(--color-text-muted)] mb-4">{project.summary}</p>}
     <Issue error={project.error} />
     <div className="flex flex-wrap gap-3 mb-6">
       {project.github && <a href={project.github} target="_blank" rel="noopener noreferrer" className="btn-primary">GitHub</a>}
@@ -85,7 +85,7 @@ export function RoadmapView({ roadmap, back, layout = "page" }: ShellProps & { r
         <p className="text-xs tracking-[0.16em] uppercase text-[var(--color-secondary)] mb-2">{host.sections?.roadmap?.title ?? "我的规划"}</p>
         <div className="flex flex-wrap items-center gap-3 mb-2"><h1 className="text-2xl font-bold break-words">{roadmap.title}</h1><span className={`text-xs px-2 py-1 rounded ${ROADMAP_STATUS_BADGE_CONFIG[status].className}`}>{ROADMAP_STATUS_BADGE_CONFIG[status].label}</span></div>
         <PublicationTime metadata={roadmap} />
-        {roadmap.description && <p className="text-[var(--color-text-muted)] mb-4">{roadmap.description}</p>}
+        {roadmap.summary && <p className="text-[var(--color-text-muted)] mb-4">{roadmap.summary}</p>}
         <Issue error={roadmap.error} />
         {progress.total > 0 && <div className="rounded-lg p-4 bg-[var(--color-surface)]/60">
           <div className="flex justify-between text-sm mb-2"><span>完成进度</span><span>{progress.done}/{progress.total} ({percent}%)</span></div>
@@ -108,8 +108,8 @@ export function GraphView({ graph, back, layout = "page" }: ShellProps & { graph
     {back}
     <header className="rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] p-8 mb-8">
       <p className="text-xs tracking-[0.16em] uppercase text-[var(--color-secondary)] mb-2">{host.sections?.graphs?.title ?? "知识图谱"}</p>
-      <h1 className="text-2xl font-bold mb-2 break-words">{graph.name}</h1>
-      {graph.description && <p className="text-[var(--color-text-muted)] mb-4">{graph.description}</p>}
+      <h1 className="text-2xl font-bold mb-2 break-words">{graph.title}</h1>
+      {graph.summary && <p className="text-[var(--color-text-muted)] mb-4">{graph.summary}</p>}
       <PublicationTime metadata={graph} />
       <div className="flex flex-wrap gap-3 mt-4">
         <div className="flex items-center gap-2 px-4 py-2 bg-[var(--color-surface-dark)] rounded-lg border-l-3 border-[var(--color-secondary)]"><span className="text-2xl font-bold text-[var(--color-text)]">{graph.graphData.nodes.length}</span><span className="text-sm text-[var(--color-text-muted)]">个节点</span></div>

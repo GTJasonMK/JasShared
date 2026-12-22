@@ -1,4 +1,4 @@
-import type { ContentType } from "../types";
+import type { DocumentKindId } from "../types";
 
 export interface HelpSectionLink {
   id: string;
@@ -6,8 +6,8 @@ export interface HelpSectionLink {
 }
 
 type FrontmatterContentType = Extract<
-  ContentType,
-  "note" | "diary" | "project" | "roadmap" | "graph" | "page" | "doc"
+  DocumentKindId,
+  "note" | "diary" | "project" | "roadmap" | "graph" | "page" | "markdown"
 >;
 
 export interface FrontmatterHelpScenario {

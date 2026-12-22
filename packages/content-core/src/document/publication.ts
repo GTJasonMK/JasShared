@@ -1,6 +1,8 @@
 export type Publication = "draft" | "published";
-export type JasBlogContentType = "note" | "project" | "diary" | "roadmap" | "graph" | "page";
-export interface ContentRef { type: JasBlogContentType; slug: string }
+import type { DocumentRef, PublishableDocumentKind } from "./types";
+import { isPublishableDocumentKind, isValidDocumentId } from "./identity";
+
+export type ContentRef = DocumentRef<PublishableDocumentKind>;
 export interface SeriesMetadata { id: string; title?: string; index?: number }
 export interface CoverImage { src: string; alt: string; width: number; height: number }
 export interface DisplayOptions { cover?: CoverImage; toc?: boolean; comments?: boolean }
@@ -61,8 +63,8 @@ export function parseRelated(value: unknown): ContentRef[] | undefined {
   return value.map((input) => {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("related 条目必须为对象。");
     const row = input as Record<string, unknown>;
-    if (typeof row.type !== "string" || !["note", "project", "diary", "roadmap", "graph", "page"].includes(row.type) || typeof row.slug !== "string" || !row.slug.trim()) throw new Error("related 引用无效。");
-    return { type: row.type as ContentRef["type"], slug: row.slug.trim() };
+    if (!isPublishableDocumentKind(row.kind) || typeof row.id !== "string" || !isValidDocumentId(row.id)) throw new Error("related 引用无效。");
+    return { kind: row.kind, id: row.id };
   });
 }
 

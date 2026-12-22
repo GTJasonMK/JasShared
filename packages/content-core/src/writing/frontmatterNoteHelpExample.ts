@@ -1,10 +1,15 @@
 import type { FrontmatterHelpExample } from "./frontmatterHelpSchema";
 
 const NOTE_RAW = `---
+document: jas.document
+schemaVersion: 2
+kind: note
+id: doc_example_note
+slug: example-note
 publication: draft
 title: React 状态同步排查笔记
 date: 2026-04-03
-excerpt: 先写结论，再拆原因与修复步骤，是最常见也最容易复用的笔记写法。
+summary: 先写结论，再拆原因与修复步骤，是最常见也最容易复用的笔记写法。
 tags: [react, 调试, 前端]
 ---
 
@@ -48,7 +53,7 @@ export const FRONTMATTER_NOTE_HELP_EXAMPLE: FrontmatterHelpExample = {
     "当你希望读者先快速理解主题，再决定是否深入细节时，note 是最稳妥的写法。它尤其适合记录问题排查、知识整理、教程总结。",
   commonPatterns: [
     "在编辑器的站点设置中管理文档分类，为笔记选择所属分类；分类可以继续嵌套，博客按层显示分类入口。",
-    "先用 `excerpt` 概括主题，方便列表页快速判断是否值得点开。",
+    "先用 `summary` 概括主题，方便列表页快速判断是否值得点开。",
     "正文优先写 `问题背景` 或 `适用场景`，让读者知道这篇笔记解决什么问题。",
     "把最重要的结论提前成独立章节，例如 `核心结论`、`结论先行` 或 `关键结论`。",
   ],
@@ -68,7 +73,7 @@ export const FRONTMATTER_NOTE_HELP_EXAMPLE: FrontmatterHelpExample = {
       code: `---
 publication: draft
 title: React 渲染不同步排查
-excerpt: 先给结论，再补复现条件和根因。
+summary: 先给结论，再补复现条件和根因。
 ---
 
 ## 核心结论

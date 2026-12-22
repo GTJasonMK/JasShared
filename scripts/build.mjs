@@ -62,6 +62,11 @@ for (const name of names) {
     const { getGraphJsonSchema } = await import(new URL("../packages/graph-core/dist/index.js", import.meta.url));
     await writeFile(path.join(dist, "schema.json"), JSON.stringify(getGraphJsonSchema(), null, 2) + "\n");
   }
+  if (name === "content-core") {
+    const { getDocumentKindDefinitions, getDocumentJsonSchema } = await import(new URL("../packages/content-core/dist/index.js", import.meta.url));
+    const schemas = getDocumentKindDefinitions().map(({ id }) => { const { $schema, ...schema } = getDocumentJsonSchema(id); return schema; });
+    await writeFile(path.join(dist, "schema.json"), JSON.stringify({ $schema: "https://json-schema.org/draft/2020-12/schema", title: "Jas document frontmatter", oneOf: schemas }, null, 2) + "\n");
+  }
   if (name.endsWith("-ui")) {
     const cssPath = path.join(source, "styles.css");
     const result = await postcss([tailwind({ base: directory, optimize: true })]).process(await readFile(cssPath, "utf8"), { from: cssPath });

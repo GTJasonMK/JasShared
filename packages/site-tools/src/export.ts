@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { SECTION_IDS } from "@jas/content-core";
-import { readSite, validateWorkspace } from "./workspace";
+import { documentHref, getDocumentKindDefinition, SECTION_IDS, visibleDocumentIds } from "@jas/content-core";
+import { readSite, readTemplateManifest, validateWorkspace, workspaceDocuments } from "./workspace";
 import { workspaceFile } from "./files";
 
 export function prepareExport(root = process.cwd()): void {
@@ -22,10 +22,32 @@ function files(directory: string): string[] {
 export function finalizeExport(root = process.cwd()): void {
   const site = readSite(root);
   const out = workspaceFile(root, "out");
+  const published = workspaceDocuments(root).map(({ envelope }) => envelope).filter((document) => document.metadata.publication === "published");
+  const visible = visibleDocumentIds(site, readTemplateManifest(root), published);
+  const publicDocuments = published.filter((document) => visible.has(document.id));
   for (const id of SECTION_IDS) {
     if (site.sections[id]?.enabled) continue;
-    for (const suffix of ["", ".html", ".txt"]) fs.rmSync(path.join(out, id + suffix), { recursive: true, force: true });
+    for (const suffix of [".html", ".txt"]) fs.rmSync(path.join(out, id + suffix), { force: true });
+    if (!publicDocuments.some((document) => getDocumentKindDefinition(document.kind).route.segment === id)) fs.rmSync(path.join(out, id), { recursive: true, force: true });
+    else if (id === "notes") fs.rmSync(path.join(out, id, "page"), { recursive: true, force: true });
   }
+  const basePath = process.env.REPO_NAME && process.env.CUSTOM_DOMAIN !== "true" ? `/${encodeURIComponent(process.env.REPO_NAME)}` : "";
+  const redirects: { from: string; to: string }[] = [];
+  for (const document of publicDocuments) {
+    const route = getDocumentKindDefinition(document.kind).route;
+    if (route.detailMode === "aggregate") continue;
+    for (const alias of document.routeAliases ?? []) {
+      const from = basePath + documentHref({ kind: document.kind, slug: alias });
+      const to = basePath + documentHref(document);
+      const relative = `out/${route.segment}/${alias}.html`;
+      const target = workspaceFile(root, relative, true);
+      if (fs.existsSync(target)) throw new Error(`旧地址与已有静态页面冲突：${from}`);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, `<!doctype html><html lang="zh-CN" data-pagefind-ignore="all"><head><meta charset="utf-8"><meta name="robots" content="noindex"><link rel="canonical" href="${to}"><meta http-equiv="refresh" content="0;url=${to}"><title>页面已移动</title></head><body><a href="${to}">前往新地址</a></body></html>\n`);
+      redirects.push({ from, to });
+    }
+  }
+  if (redirects.length) fs.writeFileSync(path.join(out, "route-aliases.json"), JSON.stringify(redirects, null, 2) + "\n");
   const assets = new Set<string>();
   for (const file of files(out).filter((file) => file.endsWith(".html"))) {
     const html = fs.readFileSync(file, "utf8");

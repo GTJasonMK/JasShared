@@ -54,14 +54,14 @@ test("document identities preserve Unix case and sibling renames reject director
 });
 
 test('plain docs preserve their format and persist date-only metadata edits', () => {
-  const parsed = parseMarkdownContent('plain\n', 'doc');
-  assert.equal(serializeContentDocument({ ...parsed, type: 'doc', frontmatterBlock: undefined, metadataDirty: false }), 'plain\n');
-  const saved = serializeContentDocument({ ...parsed, type: 'doc', frontmatterBlock: undefined, metadata: { title: '', date: '2026-11-12' }, metadataDirty: true });
-  assert.equal(parseMarkdownContent(saved, 'doc').frontmatterRaw.date, '2026-11-12');
-  const existing = parseMarkdownContent('---\n# retained\ntitle: before\ncustom: yes\n---\nbody', 'doc');
-  const edited = serializeContentDocument({ ...existing, type: 'doc', frontmatterBlock: existing.frontmatterBlock ?? undefined, metadata: { title: 'after' }, metadataDirty: true });
+  const parsed = parseMarkdownContent('plain\n', 'markdown');
+  assert.equal(serializeContentDocument({ ...parsed, type: 'markdown', frontmatterBlock: undefined, metadataDirty: false }), 'plain\n');
+  const saved = serializeContentDocument({ ...parsed, type: 'markdown', frontmatterBlock: undefined, metadata: { title: '', date: '2026-11-12' }, metadataDirty: true });
+  assert.equal(parseMarkdownContent(saved, 'markdown').frontmatterRaw.date, '2026-11-12');
+  const existing = parseMarkdownContent('---\n# retained\ntitle: before\ncustom: yes\n---\nbody', 'markdown');
+  const edited = serializeContentDocument({ ...existing, type: 'markdown', frontmatterBlock: existing.frontmatterBlock ?? undefined, metadata: { title: 'after' }, metadataDirty: true });
   assert.match(edited, /# retained/);
-  assert.equal(parseMarkdownContent(edited, 'doc').frontmatterRaw.custom, 'yes');
+  assert.equal(parseMarkdownContent(edited, 'markdown').frontmatterRaw.custom, 'yes');
 });
 
 test('创建草稿只改变发布状态，不将坏字段静默替换为空值', () => {

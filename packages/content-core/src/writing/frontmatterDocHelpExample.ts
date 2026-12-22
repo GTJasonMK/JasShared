@@ -1,13 +1,18 @@
 import type { FrontmatterHelpExample } from "./frontmatterHelpSchema";
 
 const DOC_RAW = `---
+document: jas.document
+schemaVersion: 2
+kind: markdown
+id: doc_example_markdown
+slug: example-markdown
 title: 编辑器帮助页维护说明
 date: 2026-04-03
 ---
 
 ## 适用范围
 
-这类 doc 适合写通用说明、操作流程、内部规范，不要求站点卡片化展示。
+这类文档 适合写通用说明、操作流程、内部规范，不要求站点卡片化展示。
 
 ## 操作步骤
 
@@ -17,14 +22,14 @@ date: 2026-04-03
 
 ## 注意事项
 
-- \`doc\` 类型可以没有 frontmatter，但有标题和日期时更利于整理。
+- 新建普通文档会写入文档身份和日期，已有普通 Markdown 也可以打开。
 - 当内容偏教程或总结时，也可以考虑改写为 note。`;
 
 export const FRONTMATTER_DOC_HELP_EXAMPLE: FrontmatterHelpExample = {
   id: "frontmatter-doc",
   navTitle: "doc 写法",
   title: "doc（普通文档）",
-  type: "doc",
+  type: "markdown",
   description:
     "适合说明文、规范文档和内部手册。最常见结构是适用范围 -> 操作步骤 -> 注意事项。",
   suitableFor:

@@ -1,14 +1,20 @@
-import { parseNoteCategories, type NoteCategory } from "./note-categories";
-import { JASBLOG_CONTENT_TYPES, type ContentCollection, type ContentRef, type JasBlogContentType } from "./types";
+import { parseNoteCategories, type NoteCategory } from "./categories";
+import { type ContentCollection, type ContentRef, type PublishableDocumentKind } from "../types";
+import { documentHref, getDocumentKindDefinition, isPublishableDocumentKind, isValidDocumentId, type DocumentKindId } from "../document";
 
 export const SECTION_IDS = ["home", "notes", "projects", "diary", "graphs", "roadmap", "photography", "timeline"] as const;
 export type SectionId = typeof SECTION_IDS[number];
-export const CONTENT_SECTIONS: Record<JasBlogContentType, SectionId | null> = { note: "notes", project: "projects", graph: "graphs", roadmap: "roadmap", diary: "diary", page: null };
-export interface SiteSection { title: string; description: string; enabled: boolean; pageSize?: number; templateId?: string }
+export function documentSection(kind: DocumentKindId): SectionId | null {
+  const definition = getDocumentKindDefinition(kind);
+  return definition.capabilities.list && (SECTION_IDS as readonly string[]).includes(definition.route.segment) ? definition.route.segment as SectionId : null;
+}
+export interface SiteSection { title: string; description: string; enabled: boolean; pageSize?: number; presentationTemplateId?: string }
 export type SiteSections = Partial<Record<SectionId, SiteSection>> & { home: SiteSection };
 export type CollectionNavigationTarget = `collection:${string}`;
-export type NavigationItem = { target: SectionId | `page:${string}` | CollectionNavigationTarget; label: string; visible: boolean };
+export type DocumentNavigationTarget = `document:${string}`;
+export type NavigationItem = { target: SectionId | DocumentNavigationTarget | CollectionNavigationTarget; label: string; visible: boolean };
 export type ResolvedNavigationItem = Pick<NavigationItem, "target" | "label"> & { href: string };
+export interface NavigationDocument { id: string; kind: PublishableDocumentKind; slug: string; publication?: "draft" | "published" }
 export interface SiteConfig {
   name: string; description: string;
   home: { motto: string; description: string };
@@ -33,10 +39,10 @@ export function parseSiteConfig(value: unknown, options: { draft?: boolean } = {
   const home = object(row.home, "首页", ["motto", "description"]);
   const sections = object(row.sections, "栏目", SECTION_IDS);
   const parsedSections = Object.fromEntries(Object.keys(sections).map((id) => {
-    const section = object(sections[id], id, ["title", "description", "enabled", "pageSize", "templateId"]);
+    const section = object(sections[id], id, ["title", "description", "enabled", "pageSize", "presentationTemplateId"]);
     if (section.pageSize !== undefined && (!Number.isSafeInteger(section.pageSize) || (section.pageSize as number) < 1 || (section.pageSize as number) > 100)) throw new Error(`${id}.pageSize 必须是1到100之间的整数。`);
-    if (section.templateId !== undefined) text(section.templateId, `${id}.templateId`);
-    return [id, { title: text(section.title, `${id}.title`), description: text(section.description, `${id}.description`, true), enabled: boolean(section.enabled, `${id}.enabled`), ...(section.pageSize === undefined ? {} : { pageSize: section.pageSize as number }), ...(section.templateId === undefined ? {} : { templateId: section.templateId as string }) }];
+    if (section.presentationTemplateId !== undefined) text(section.presentationTemplateId, `${id}.presentationTemplateId`);
+    return [id, { title: text(section.title, `${id}.title`), description: text(section.description, `${id}.description`, true), enabled: boolean(section.enabled, `${id}.enabled`), ...(section.pageSize === undefined ? {} : { pageSize: section.pageSize as number }), ...(section.presentationTemplateId === undefined ? {} : { presentationTemplateId: section.presentationTemplateId as string }) }];
   })) as SiteSections;
   if (!parsedSections.home?.enabled) throw new Error("首页必须存在并保持公开。");
   if (!Array.isArray(row.navigation)) throw new Error("导航必须为数组。");
@@ -44,7 +50,7 @@ export function parseSiteConfig(value: unknown, options: { draft?: boolean } = {
   const navigation = row.navigation.map((input: unknown): NavigationItem => {
     const item = object(input, "导航项", ["target", "label", "visible"]);
     const target = text(item.target, "导航目标");
-    if (!(SECTION_IDS as readonly string[]).includes(target) && !(target.startsWith("page:") && validPageSlug(target.slice(5))) && !(target.startsWith("collection:") && validPageSlug(target.slice(11)))) throw new Error(`导航目标无效：${target}`);
+    if (!(SECTION_IDS as readonly string[]).includes(target) && !(target.startsWith("document:") && isValidDocumentId(target.slice(9))) && !(target.startsWith("collection:") && validPageSlug(target.slice(11)))) throw new Error(`导航目标无效：${target}`);
     if ((SECTION_IDS as readonly string[]).includes(target) && !parsedSections[target as SectionId]) throw new Error(`导航引用了不存在的页面：${target}`);
     if (seen.has(target)) throw new Error(`导航目标重复：${target}`);
     seen.add(target);
@@ -62,12 +68,19 @@ export function parseSiteConfig(value: unknown, options: { draft?: boolean } = {
   return parsed;
 }
 
-export function navigationHref(target: NavigationItem["target"]): string { return target.startsWith("page:") ? `/pages/${encodeURIComponent(target.slice(5))}` : target.startsWith("collection:") ? `/collections/${encodeURIComponent(target.slice(11))}` : target === "home" ? "/" : `/${target}`; }
+export function navigationHref(target: NavigationItem["target"], documents: readonly NavigationDocument[] = []): string {
+  if (target.startsWith("document:")) {
+    const document = documents.find((item) => item.id === target.slice(9));
+    if (!document) throw new Error(`导航引用了不存在的文档：${target.slice(9)}`);
+    return documentHref({ kind: document.kind, slug: document.slug });
+  }
+  return target.startsWith("collection:") ? `/collections/${encodeURIComponent(target.slice(11))}` : target === "home" ? "/" : `/${target}`;
+}
 
-export function visibleNavigation(site: SiteConfig, publishedPages: readonly string[]): ResolvedNavigationItem[] {
-  const pages = new Set(publishedPages);
+export function visibleNavigation(site: SiteConfig, publishedDocuments: readonly NavigationDocument[]): ResolvedNavigationItem[] {
+  const documents = new Map(publishedDocuments.map((item) => [item.id, item]));
   const collections = new Set((site.collections ?? []).filter((collection) => collection.enabled).map((collection) => collection.id));
-  return site.navigation.filter((item) => item.visible && (item.target.startsWith("page:") ? pages.has(item.target.slice(5)) : item.target.startsWith("collection:") ? collections.has(item.target.slice(11)) : site.sections[item.target as SectionId]?.enabled)).map((item) => ({ target: item.target, href: navigationHref(item.target), label: item.label }));
+  return site.navigation.filter((item) => item.visible && (item.target.startsWith("document:") ? documents.has(item.target.slice(9)) : item.target.startsWith("collection:") ? collections.has(item.target.slice(11)) : site.sections[item.target as SectionId]?.enabled)).map((item) => ({ target: item.target, href: navigationHref(item.target, [...documents.values()]), label: item.label }));
 }
 
 export function configuredSections(site: SiteConfig): Array<[SectionId, SiteSection]> {
@@ -119,19 +132,25 @@ function parseCollectionItem(value: unknown, collection: string): { ref: Content
   const row = value as Record<string, unknown>; const ref = row.ref;
   if (!ref || typeof ref !== "object" || Array.isArray(ref)) throw new Error(`栏目${collection}的引用无效。`);
   const refRow = ref as Record<string, unknown>;
-  if (typeof refRow.type !== "string" || !(JASBLOG_CONTENT_TYPES as readonly string[]).includes(refRow.type) || typeof refRow.slug !== "string" || !validPageSlug(refRow.slug)) throw new Error(`栏目${collection}的引用无效。`);
+  const kind = refRow.kind;
+  const id = refRow.id;
+  if (!isPublishableDocumentKind(kind) || typeof id !== "string" || !isValidDocumentId(id)) throw new Error(`栏目${collection}的引用无效。`);
   if (typeof row.pinned !== "boolean" || !Number.isSafeInteger(row.order)) throw new Error(`栏目${collection}的条目顺序无效。`);
-  return { ref: { type: refRow.type as ContentRef["type"], slug: refRow.slug }, pinned: row.pinned, order: row.order as number };
+  return { ref: { kind: kind as ContentRef["kind"], id: id.trim() }, pinned: row.pinned, order: row.order as number };
 }
 
 function parseCollectionRule(value: unknown, collection: string): NonNullable<ContentCollection["rule"]> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`栏目${collection}的规则无效。`);
   const row = value as Record<string, unknown>;
-  if (Object.keys(row).some((key) => !["contentTypes", "categories", "tags", "tagMode", "includeDescendants"].includes(key))) throw new Error(`栏目${collection}的规则含未支持字段。`);
-  for (const key of ["contentTypes", "categories", "tags"] as const) if (row[key] !== undefined && (!Array.isArray(row[key]) || (row[key] as unknown[]).some((item) => typeof item !== "string" || (key === "contentTypes" && !(JASBLOG_CONTENT_TYPES as readonly string[]).includes(item as string))))) throw new Error(`栏目${collection}的${key}无效。`);
+  if (Object.keys(row).some((key) => !["kinds", "categories", "tags", "tagMode", "includeDescendants"].includes(key))) throw new Error(`栏目${collection}的规则含未支持字段。`);
+  const rawKinds = row.kinds;
+  for (const key of ["kinds", "categories", "tags"] as const) {
+    const value = key === "kinds" ? rawKinds : row[key];
+    if (value !== undefined && (!Array.isArray(value) || (value as unknown[]).some((item) => typeof item !== "string" || (key === "kinds" && !isPublishableDocumentKind(item))))) throw new Error(`栏目${collection}的${key}无效。`);
+  }
   if (row.tagMode !== undefined && row.tagMode !== "any" && row.tagMode !== "all") throw new Error(`栏目${collection}的标签匹配模式无效。`);
   if (row.includeDescendants !== undefined && typeof row.includeDescendants !== "boolean") throw new Error(`栏目${collection}的分类范围无效。`);
-  return { ...(row.contentTypes ? { contentTypes: row.contentTypes as JasBlogContentType[] } : {}), ...(row.categories ? { categories: row.categories as string[] } : {}), ...(row.tags ? { tags: row.tags as string[] } : {}), ...(row.tagMode ? { tagMode: row.tagMode as "any" | "all" } : {}), ...(row.includeDescendants === undefined ? {} : { includeDescendants: row.includeDescendants as boolean }) };
+  return { ...(rawKinds ? { kinds: rawKinds as PublishableDocumentKind[] } : {}), ...(row.categories ? { categories: row.categories as string[] } : {}), ...(row.tags ? { tags: row.tags as string[] } : {}), ...(row.tagMode ? { tagMode: row.tagMode as "any" | "all" } : {}), ...(row.includeDescendants === undefined ? {} : { includeDescendants: row.includeDescendants as boolean }) };
 }
 
 function validateCollectionTargets(site: SiteConfig): void {

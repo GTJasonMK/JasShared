@@ -1,6 +1,6 @@
-import { imageSource } from "./publication";
-import { readPublishedAt } from "./publication-time";
-import type { Friend } from "./types";
+import { imageSource } from "../document/publication";
+import { readPublishedAt } from "../publication-time";
+import type { Friend } from "../types";
 
 export function parseFriends(value: unknown): Friend[] {
   if (!Array.isArray(value)) throw new Error("友链必须为数组。");

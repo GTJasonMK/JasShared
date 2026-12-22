@@ -4,12 +4,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { atomicWrite, withWorkspaceLock, workspaceFile } from "./files";
 import { validateWorkspace } from "./workspace";
 import { runCommand, type CommandRunner } from "./process";
-import type { PublishState, PublishInspection } from "@jas/content-core";
+import { getPublishableDocumentKinds, type PublishState, type PublishInspection } from "@jas/content-core";
 import { recordFirstPublications } from "./publication-time";
 export type { PublishState, PublishInspection } from "@jas/content-core";
 
 type Reporter = (state: PublishState) => void;
-const managed = (file: string) => path.posix.normalize(file) === file && (/^content\/(?:site\.json|template-manifest\.json|friends\.json|photography\/photos\.json|(?:notes|projects|graphs|roadmaps|pages|diary)\/.+\.md)$/i.test(file) || /^public\/(?:media\/[a-f0-9]+\.webp|photography\/[^/]+\/(?:full|640|960)\.webp)$/u.test(file));
+const contentDirectories = getPublishableDocumentKinds().map((definition) => definition.storage.directory.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+const managedContent = new RegExp(`^content/(?:site\\.json|template-manifest\\.json|friends\\.json|photography/photos\\.json|(?:${contentDirectories})/.+\\.md)$`, "i");
+const managed = (file: string) => path.posix.normalize(file) === file && (managedContent.test(file) || /^public\/(?:media\/[a-f0-9]+\.webp|photography\/[^/]+\/(?:full|640|960)\.webp)$/u.test(file));
 const git = (run: CommandRunner, root: string, ...args: string[]) => run("git", args, root);
 const gh = (run: CommandRunner, root: string, ...args: string[]) => run("gh", args, root);
 

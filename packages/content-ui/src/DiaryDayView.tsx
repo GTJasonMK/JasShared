@@ -83,8 +83,8 @@ export default function DiaryDayView({
           <span className="text-sm text-[var(--color-text-muted)]">{dateParts.year}年{dateParts.month}月</span>
         </div>
         <h1 className="text-2xl font-bold mb-2">{day.title}</h1>
-        {day.excerpt ? (
-          <p className="text-[var(--color-text-muted)] text-sm leading-relaxed mb-3">{day.excerpt}</p>
+        {day.summary ? (
+          <p className="text-[var(--color-text-muted)] text-sm leading-relaxed mb-3">{day.summary}</p>
         ) : null}
         <DayContextTags day={day} />
       </header>

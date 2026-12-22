@@ -29,11 +29,11 @@ export function resolveProjectDisplay(
   fileName: string,
   metadata: ProjectMetadata
 ): {
-  name: string;
+  title: string;
   date: string;
 } {
   return {
-    name: normalizeText(metadata.name) || getSlug(fileName),
+    title: normalizeText(metadata.title) || getSlug(fileName),
     date: normalizeText(metadata.date),
   };
 }
@@ -73,11 +73,11 @@ export function resolveGraphDisplay(
   fileName: string,
   metadata: GraphMetadata
 ): {
-  name: string;
+  title: string;
   date: string;
 } {
   return {
-    name: normalizeText(metadata.name) || getSlug(fileName),
+    title: normalizeText(metadata.title) || getSlug(fileName),
     date: normalizeText(metadata.date),
   };
 }

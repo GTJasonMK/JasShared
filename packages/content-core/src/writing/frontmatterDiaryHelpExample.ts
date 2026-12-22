@@ -1,11 +1,16 @@
 import type { FrontmatterHelpExample } from "./frontmatterHelpSchema";
 
 const DIARY_RAW = `---
+document: jas.document
+schemaVersion: 2
+kind: diary
+id: doc_example_diary
+slug: example-diary
 publication: draft
 title: 4 月冲刺阶段复盘
 date: 2026-04-03
 time: 22:10
-excerpt: 今天完成英语真题两篇、政治选择题复盘，并整理了错题原因。
+summary: 今天完成英语真题两篇、政治选择题复盘，并整理了错题原因。
 tags: [考研, 英语, 政治]
 mood: steady
 weather: cloudy
@@ -50,13 +55,13 @@ export const FRONTMATTER_DIARY_HELP_EXAMPLE: FrontmatterHelpExample = {
     "当你需要按时间连续记录学习进度，并希望后续按天或按阶段回看状态变化时，diary 是最适合的类型。",
   commonPatterns: [
     "详情页是朴素的文章流式布局：顶部朱砂色大号日期 + 年月做视觉锚点，标题紧随其下，mood 用金色胶囊标签；多条记录用云纹分隔线隔开——像翻看一本日记本。",
-    "frontmatter 里补齐 `date/time/excerpt/tags`，方便时间线与列表页读取。",
+    "frontmatter 里补齐 `date/time/summary/tags`，方便时间线与列表页读取。",
     "正文先写 `今日目标`，再写 `完成情况`，这样复盘时能直接对照计划与结果。",
     "把当天最重要的失分点、拖延点或调整策略收敛到 `问题复盘`，方便后续按周总结。",
   ],
   writingTips: [
     "日记标题可以是主题化标题，不一定非要和日期重复；日期信息已经由 frontmatter 承担。",
-    "如果一天有多条记录，建议 `excerpt` 只写最能代表该条内容的一句话，避免时间线里信息噪声过大。",
+    "如果一天有多条记录，建议 `summary` 只写最能代表该条内容的一句话，避免时间线里信息噪声过大。",
     "情绪、天气、地点这些字段适合用来做复盘上下文，不要把当天所有细节都塞进 frontmatter。",
     "需要联动学习笔记或知识图谱时，正文直接写标准 Markdown 内链，发布站点会渲染为可点击跳转的链接。",
   ],

@@ -1,6 +1,6 @@
-import { imageSource, readPublication, type Publication } from "./publication";
-import { readContentDate } from "./content-common";
-import { readPublishedAt } from "./publication-time";
+import { imageSource, readPublication, type Publication } from "../document/publication";
+import { readContentDate } from "../content-common";
+import { readPublishedAt } from "../publication-time";
 export interface PhotoImage { src: string; width: number; height: number }
 export interface Photo { id: string; title: string; alt: string; publication: Publication; publishedAt?: string; images: PhotoImage[]; category?: string; takenAt?: string; location?: string; camera?: string }
 

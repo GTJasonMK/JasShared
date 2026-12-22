@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
-import { SECTION_IDS, configuredSections, removeSiteSection, parseSiteConfig, visibleNavigation, readPublication, normalizeContentMetadata, createContentDraft, parseMarkdownContent, serializeContentDocument, type SiteConfig } from "../packages/content-core/src/index";
+import { SECTION_IDS, configuredSections, removeSiteSection, parseSiteConfig, visibleNavigation, stableDocumentId, readPublication, normalizeContentMetadata, createContentDraft, parseMarkdownContent, serializeContentDocument, type SiteConfig } from "../packages/content-core/src/index";
 import { atomicWrite, fileVersion, withWorkspaceLock, writeVersioned } from "../packages/site-tools/src/files";
 import { readSite, loadWorkspace, validateWorkspace, PHOTO_FILE, SITE_FILE } from "../packages/site-tools/src/workspace";
 import { migrateWorkspace } from "../packages/site-tools/src/migrate";
@@ -12,7 +12,7 @@ import { finalizeExport, prepareExport } from "../packages/site-tools/src/export
 import { savePhotos, recoverMediaCleanup } from "../packages/site-tools/src/media";
 import { inspectPublication, publishWorkspace, publicationState } from "../packages/site-tools/src/publish";
 import { runCommand, type CommandRunner } from "../packages/site-tools/src/process";
-import { migrateSiteConfig } from "../packages/content-core/src/site-migration";
+import { migrateSiteConfig } from "../packages/content-core/src/site/migration";
 
 function site(): SiteConfig {
   return { name: "Synthetic site", description: "Synthetic description", footer: "Synthetic author", home: { motto: "Synthetic", description: "" }, sections: Object.fromEntries(SECTION_IDS.map((id) => [id, { title: id, description: "", enabled: true }])) as SiteConfig["sections"], navigation: [{ target: "home", label: "Home", visible: true }, { target: "notes", label: "Notes", visible: true }], noteCategories: [], comments: { enabled: false, repo: "", repoId: "", category: "", categoryId: "" } };
@@ -29,12 +29,45 @@ function git(root: string, ...args: string[]) { return execFileSync("git", args,
 
 test("site configuration separates navigation visibility from public routes and rejects bad targets", () => {
   const config = site();
-  config.navigation.push({ target: "page:about", label: "About", visible: true });
-  assert.equal(visibleNavigation(config, ["about"]).length, 3);
-  assert.deepEqual(visibleNavigation(config, ["about"])[2], { target: "page:about", href: "/pages/about", label: "About" });
+  const aboutId = stableDocumentId("page", "about");
+  config.navigation.push({ target: `document:${aboutId}`, label: "About", visible: true });
+  assert.equal(visibleNavigation(config, [{ id: aboutId, kind: "page", slug: "about", publication: "published" }]).length, 3);
+  assert.deepEqual(visibleNavigation(config, [{ id: aboutId, kind: "page", slug: "about", publication: "published" }])[2], { target: `document:${aboutId}`, href: "/pages/about", label: "About" });
   config.sections.notes.enabled = false;
   assert.deepEqual(visibleNavigation(config, []).map((item) => item.href), ["/"]);
-  for (const candidate of [{ ...site(), name: "" }, { ...site(), extra: true }, { ...site(), navigation: [...site().navigation, site().navigation[0]] }, { ...site(), navigation: [{ target: "page:../escape", label: "bad", visible: true }] }, { ...site(), sections: { ...site().sections, home: { title: "Home", description: "", enabled: false } } }]) assert.throws(() => parseSiteConfig(candidate));
+  for (const candidate of [{ ...site(), name: "" }, { ...site(), extra: true }, { ...site(), navigation: [...site().navigation, site().navigation[0]] }, { ...site(), navigation: [{ target: "document:bad", label: "bad", visible: true }] }, { ...site(), sections: { ...site().sections, home: { title: "Home", description: "", enabled: false } } }]) assert.throws(() => parseSiteConfig(candidate));
+});
+
+test("站点迁移把旧栏目字段和页面导航改成统一 kind 与文档 ID", () => {
+  const previous = {
+    ...site(),
+    navigation: [{ target: "page:about", label: "About", visible: true }],
+    sections: { ...site().sections, notes: { title: "Notes", description: "", enabled: true, templateId: "article-detail" } },
+    collections: [{ id: "learn", slug: "learn", title: "学习", description: "", enabled: true, templateId: "article-list", pageSize: 12, rule: { contentTypes: ["note"] }, manualItems: [{ ref: { type: "note", slug: "intro" }, pinned: false, order: 0 }] }],
+  };
+  const migrated = migrateSiteConfig(previous);
+  assert.equal(migrated.navigation[0].target, `document:${stableDocumentId("page", "about")}`);
+  assert.equal(migrated.sections.notes?.presentationTemplateId, "article-detail");
+  assert.deepEqual(migrated.collections?.[0].rule, { kinds: ["note"] });
+  assert.deepEqual(migrated.collections?.[0].manualItems[0].ref, { kind: "note", id: stableDocumentId("note", "intro") });
+});
+
+test("workspace documents preserve nested paths for every publishable content type", () => {
+  const root = workspace();
+  try {
+    const markdown = (title: string) => `---\ntitle: ${title}\nname: ${title}\ndescription: ${title}\npublication: published\ndate: 2026-12-21\nstatus: active\n---\n\n${title}\n`;
+    write(root, "content/notes/fundamentals/http.md", markdown("Nested note"));
+    write(root, "content/projects/tools/editor.md", markdown("Nested project"));
+    write(root, "content/graphs/systems/runtime.md", markdown("Nested graph"));
+    write(root, "content/roadmaps/release/v1.md", markdown("Nested roadmap"));
+    const data = loadWorkspace(root);
+    const paths = data.content?.map((item) => item.path).sort() ?? [];
+    assert.ok(paths.includes("content/notes/fundamentals/http.md"));
+    assert.ok(paths.includes("content/projects/tools/editor.md"));
+    assert.ok(paths.includes("content/graphs/systems/runtime.md"));
+    assert.ok(paths.includes("content/roadmaps/release/v1.md"));
+    assert.equal(data.documents["content/notes/fundamentals/http.md"], "published");
+  } finally { fs.rmSync(root, { recursive: true }); }
 });
 
 test("解析和迁移保留已移除页面，不自动补回预设栏目", () => {
@@ -190,6 +223,26 @@ test("exports remove disabled routes and unused copied assets without deleting r
   } finally { if (previous === undefined) delete process.env.GITHUB_SHA; else process.env.GITHUB_SHA = previous; fs.rmSync(root, { recursive: true }); }
 });
 
+test("仅通过栏目公开的文档保留详情，并导出旧地址重定向", () => {
+  const root = workspace(); const previous = process.env.GITHUB_SHA;
+  try {
+    const config = site(); config.sections.notes.enabled = false;
+    config.collections = [{ id: "selected", slug: "selected", title: "Selected", description: "", enabled: true, templateId: "article", pageSize: 12, manualItems: [{ ref: { id: "doc_selected", kind: "note" }, pinned: false, order: 0 }] }];
+    write(root, SITE_FILE, JSON.stringify(config));
+    write(root, "content/template-manifest.json", JSON.stringify({ version: 1, templates: [{ id: "article", label: "Article", kind: "collection", kinds: ["note"], capabilities: {}, fields: ["manualItems"] }] }));
+    write(root, "content/notes/physical.md", "---\ndocument: jas.document\nschemaVersion: 2\nkind: note\nid: doc_selected\nslug: new/intro\nrouteAliases: [old/intro]\ntitle: Selected\npublication: published\n---\nBody\n");
+    prepareExport(root);
+    write(root, "out/notes.html", "disabled list");
+    write(root, "out/notes/new/intro.html", "canonical content");
+    process.env.GITHUB_SHA = "b".repeat(40);
+    finalizeExport(root);
+    assert.equal(fs.existsSync(path.join(root, "out/notes.html")), false);
+    assert.equal(fs.readFileSync(path.join(root, "out/notes/new/intro.html"), "utf8"), "canonical content");
+    const alias = fs.readFileSync(path.join(root, "out/notes/old/intro.html"), "utf8");
+    assert.match(alias, /noindex/); assert.match(alias, /\/notes\/new\/intro/);
+  } finally { if (previous === undefined) delete process.env.GITHUB_SHA; else process.env.GITHUB_SHA = previous; fs.rmSync(root, { recursive: true }); }
+});
+
 test("photo deletion protects references and resumes committed cleanup without deleting changed files", async () => {
   const root = workspace();
   try {
@@ -238,7 +291,7 @@ test("发布构建前保存首次时间并纳入提交，构建失败后重试�
   const fixture = publishFixture();
   try {
     const file = "content/notes/new.md";
-    write(fixture.root, file, "---\npublication: published\ntitle: New\n---\nRetained body\n");
+    write(fixture.root, file, "---\ndocument: jas.document\nschemaVersion: 2\nkind: note\nid: doc_new\nslug: new\npublication: published\ntitle: New\n---\nRetained body\n");
     let first = "";
     const failing: CommandRunner = async (command, args, cwd) => {
       if (command === "npm") {
@@ -426,9 +479,14 @@ test("笔记分类摘要包含草稿，保存分类前保护文档引用，发�
   const loader = path.resolve("node_modules/tsx/dist/loader.mjs");
   try {
     write(root, SITE_FILE, JSON.stringify(config));
-    const original = "---\npublication: draft\ntitle: 学习文档\ncategory: calculus\n---\n保留正文\n";
+    const original = "---\ndocument: jas.document\nschemaVersion: 2\nkind: note\nid: doc_example\nslug: example\npublication: draft\ntitle: 学习文档\ncategory: calculus\n---\n保留正文\n";
     write(root, "content/notes/example.md", original);
-    assert.deepEqual(loadWorkspace(root).notes, [{ path: "content/notes/example.md", title: "学习文档", publication: "draft", category: "calculus" }]);
+    const loadedContent = loadWorkspace(root).content ?? [];
+    assert.equal(loadedContent.length, 1);
+    assert.equal(loadedContent[0].path, "content/notes/example.md");
+    assert.equal(loadedContent[0].title, "学习文档");
+    assert.equal(loadedContent[0].category, "calculus");
+    assert.equal(loadedContent[0].publication, "draft");
     const before = fs.readFileSync(path.join(root, SITE_FILE), "utf8");
     const input = { site: { ...config, noteCategories: [] }, expectedVersion: fileVersion(path.join(root, SITE_FILE)), stateDirectory: path.join(root, ".run") };
     assert.throws(() => execFileSync(process.execPath, ["--import", loader, cli, "save_site"], { cwd: root, input: JSON.stringify(input), encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }), (error: unknown) => {
@@ -439,7 +497,7 @@ test("笔记分类摘要包含草稿，保存分类前保护文档引用，发�
     const renamed = { ...config, noteCategories: config.noteCategories.map((category) => category.id === "calculus" ? { ...category, name: "微积分" } : category) };
     const saved = JSON.parse(execFileSync(process.execPath, ["--import", loader, cli, "save_site"], { cwd: root, input: JSON.stringify({ ...input, site: renamed }), encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }));
     assert.equal(saved.type, "result");
-    assert.equal(saved.protocol, 2);
+    assert.equal(saved.protocol, 3);
     assert.equal(readSite(root).noteCategories[1].name, "微积分");
     assert.equal(fs.readFileSync(path.join(root, "content/notes/example.md"), "utf8"), original);
     write(root, SITE_FILE, JSON.stringify({ ...config, noteCategories: [] }));

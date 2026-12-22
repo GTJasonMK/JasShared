@@ -19,17 +19,18 @@ test("首次发布统一记录文档和摄影时间，普通更新、撤回再�
   const f = fixture();
   try {
     const raw = '\uFEFF---\r\n# keep\r\ntitle: Test\r\npublication: published\r\ncustom: keep\r\n---\r\nRetained body\r\n';
-    f.write("content/notes/test.md", raw);
-    f.write("content/notes/draft.md", raw.replace("published", "draft"));
-    f.write("content/graphs/hidden.md", raw);
-    f.write("content/pages/test.md", raw);
+    const canonical = (kind: string, slug: string) => raw.replace("---\r\n", `---\r\ndocument: jas.document\r\nschemaVersion: 2\r\nkind: ${kind}\r\nid: doc_${kind}_${slug}\r\nslug: ${slug}\r\n`);
+    f.write("content/notes/test.md", canonical("note", "test"));
+    f.write("content/notes/draft.md", canonical("note", "draft").replace("published", "draft"));
+    f.write("content/graphs/hidden.md", canonical("graph", "hidden"));
+    f.write("content/pages/test.md", canonical("page", "test"));
     f.write("content/photography/photos.json", JSON.stringify([{ id: "test", title: "Test", alt: "Test", publication: "published", takenAt: "2020-01-01", images: [{ src: "https://example.com/photo.webp", width: 10, height: 10 }] }]));
     const stamp = "2026-11-14T01:02:03.000Z";
     assert.deepEqual(recordFirstPublications(f.root, stamp).sort(), ["content/notes/test.md", "content/pages/test.md", "content/photography/photos.json"]);
     assert.equal(parseMarkdownContent(f.read("content/notes/test.md"), "note").metadata.publishedAt, stamp);
     assert.ok(f.read("content/notes/test.md").endsWith("Retained body\r\n"));
-    assert.equal(f.read("content/notes/draft.md"), raw.replace("published", "draft"));
-    assert.equal(f.read("content/graphs/hidden.md"), raw);
+    assert.equal(f.read("content/notes/draft.md"), canonical("note", "draft").replace("published", "draft"));
+    assert.equal(f.read("content/graphs/hidden.md"), canonical("graph", "hidden"));
     assert.equal(JSON.parse(f.read("content/photography/photos.json"))[0].takenAt, "2020-01-01");
     assert.deepEqual(recordFirstPublications(f.root, "2027-01-01T00:00:00Z"), []);
     f.write("content/notes/test.md", f.read("content/notes/test.md").replace("publication: published", "publication: draft"));

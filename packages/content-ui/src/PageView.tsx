@@ -15,7 +15,7 @@ export function PageView({ page, comments, layout = "page" }: { page: PageMetada
   const host = useContentHost();
   const display = contentDisplay(page, "page");
   const headings = useMemo(() => extractHeadingsFromContent(page.content), [page.content]);
-  return <ReadingLayout layout={layout} headings={display.toc ? headings : []} header={<><h1>{page.title}</h1>{page.description && <p className="text-[var(--color-text-muted)] mt-4">{page.description}</p>}</>}>
+  return <ReadingLayout layout={layout} headings={display.toc ? headings : []} header={<><h1>{page.title}</h1>{page.summary && <p className="text-[var(--color-text-muted)] mt-4">{page.summary}</p>}</>}>
     {page.error && <p role="alert" className="text-[var(--color-danger)] mb-4">{page.error}</p>}
     {page.display?.cover && <ContentCover cover={page.display.cover} />}
     <PublicationTime metadata={page} />

@@ -96,7 +96,7 @@ export async function importImage(root: string, inputPath: string, alt: string):
 }
 
 export function assetReferences(root: string, sources: string[]): string[] {
-  return workspaceDocuments(root).filter((document) => sources.some((src) => document.raw.includes(src) || document.raw.includes(encodeURI(src)) || document.metadata.display?.cover?.src === src)).map((document) => document.relative);
+  return workspaceDocuments(root).filter((document) => sources.some((src) => document.raw.includes(src) || document.raw.includes(encodeURI(src)) || document.envelope.metadata.display?.cover?.src === src)).map((document) => document.relative);
 }
 
 export async function savePhotos(root: string, input: unknown, expected: string): Promise<string> {

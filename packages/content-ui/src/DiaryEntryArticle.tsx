@@ -33,7 +33,7 @@ function EntryMeta({ entry }: { entry: DiaryEntry }) {
 
 export default function DiaryEntryArticle({ entry, singleEntry = false }: DiaryEntryArticleProps) {
   return (
-    <article>
+    <article id={entry.id}>
       <PublicationTime metadata={entry} />
       {singleEntry ? null : (
         <header className="mb-4">
@@ -54,8 +54,8 @@ export default function DiaryEntryArticle({ entry, singleEntry = false }: DiaryE
         </div>
       ) : null}
 
-      {singleEntry || !entry.excerpt ? null : (
-        <p className="text-[var(--color-text-muted)] text-sm leading-relaxed mb-4">{entry.excerpt}</p>
+      {singleEntry || !entry.summary ? null : (
+        <p className="text-[var(--color-text-muted)] text-sm leading-relaxed mb-4">{entry.summary}</p>
       )}
 
       <ArticleContent

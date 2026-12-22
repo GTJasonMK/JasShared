@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { inferDiaryFromFileName, resolveDiaryDate } from "../packages/content-core/src/diary-contract";
-import { normalizeContentMetadata, parseMarkdownContent } from "../packages/content-core/src/content-parser";
+import { normalizeContentMetadata, parseMarkdownContent } from "../packages/content-core/src/document/source";
 import { FRONTMATTER_HELP_EXAMPLES } from "../packages/content-core/src/writing-guide";
 
 test("当前内容合同拒绝字符串数组、旧名称别名和不规范的日期时间", () => {
@@ -10,8 +10,8 @@ test("当前内容合同拒绝字符串数组、旧名称别名和不规范的�
     { type: "note" as const, fields: { title: "Synthetic", tags: ["one", { secret: "retained" }] }, field: "tags" },
     { type: "project" as const, fields: { name: "Synthetic", techStack: "React,TypeScript" }, field: "techStack" },
     { type: "project" as const, fields: { name: "Synthetic", techStack: ["React"] }, field: "techStack" },
-    { type: "project" as const, fields: { title: "Legacy name" }, field: "title" },
-    { type: "graph" as const, fields: { title: "Legacy name" }, field: "title" },
+    { type: "project" as const, fields: { name: "Legacy name" }, field: "name" },
+    { type: "graph" as const, fields: { name: "Legacy name" }, field: "name" },
     { type: "roadmap" as const, fields: { name: "Legacy name" }, field: "name" },
     { type: "note" as const, fields: { title: "Synthetic", date: 20261112 }, field: "date" },
     { type: "diary" as const, fields: { title: "Synthetic", date: "2026-02-30", time: "09:00" }, field: "date" },

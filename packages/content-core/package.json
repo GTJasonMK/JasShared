@@ -1,29 +1,68 @@
 {
   "name": "@jas/content-core",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
-    "./content-common": { "types": "./dist/content-common.d.ts", "default": "./dist/content-common.js" },
-    "./content-parser": { "types": "./dist/content-parser.d.ts", "default": "./dist/content-parser.js" },
-    "./date-sort": { "types": "./dist/date-sort.d.ts", "default": "./dist/date-sort.js" },
-    "./diary-contract": { "types": "./dist/diary-contract.d.ts", "default": "./dist/diary-contract.js" },
-    "./graph-document": { "types": "./dist/graph-document.d.ts", "default": "./dist/graph-document.js" },
-    "./heading-content": { "types": "./dist/heading-content.d.ts", "default": "./dist/heading-content.js" },
-    "./preprocess-alerts": { "types": "./dist/preprocess-alerts.d.ts", "default": "./dist/preprocess-alerts.js" },
-    "./roadmap-content": { "types": "./dist/roadmap-content.d.ts", "default": "./dist/roadmap-content.js" },
-    "./roadmap-status": { "types": "./dist/roadmap-status.d.ts", "default": "./dist/roadmap-status.js" },
-    "./writing-guide": { "types": "./dist/writing-guide.d.ts", "default": "./dist/writing-guide.js" },
-    "./site-migration": { "types": "./dist/site-migration.d.ts", "default": "./dist/site-migration.js" }
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./content-common": {
+      "types": "./dist/content-common.d.ts",
+      "default": "./dist/content-common.js"
+    },
+    "./document": {
+      "types": "./dist/document/index.d.ts",
+      "default": "./dist/document/index.js"
+    },
+    "./date-sort": {
+      "types": "./dist/date-sort.d.ts",
+      "default": "./dist/date-sort.js"
+    },
+    "./diary-contract": {
+      "types": "./dist/diary-contract.d.ts",
+      "default": "./dist/diary-contract.js"
+    },
+    "./graph-document": {
+      "types": "./dist/graph-document.d.ts",
+      "default": "./dist/graph-document.js"
+    },
+    "./heading-content": {
+      "types": "./dist/heading-content.d.ts",
+      "default": "./dist/heading-content.js"
+    },
+    "./preprocess-alerts": {
+      "types": "./dist/preprocess-alerts.d.ts",
+      "default": "./dist/preprocess-alerts.js"
+    },
+    "./roadmap-content": {
+      "types": "./dist/roadmap-content.d.ts",
+      "default": "./dist/roadmap-content.js"
+    },
+    "./roadmap-status": {
+      "types": "./dist/roadmap-status.d.ts",
+      "default": "./dist/roadmap-status.js"
+    },
+    "./writing-guide": {
+      "types": "./dist/writing-guide.d.ts",
+      "default": "./dist/writing-guide.js"
+    },
+    "./site/migration": {
+      "types": "./dist/site/migration.d.ts",
+      "default": "./dist/site/migration.js"
+    },
+    "./schema.json": "./dist/schema.json"
   },
   "dependencies": {
     "@jas/graph-core": "0.2.0",
-    "yaml": "2.8.2",
-    "unified": "11.0.5",
-    "remark-parse": "11.0.0",
+    "@noble/hashes": "1.8.0",
+    "mdast-util-to-hast": "13.2.1",
     "remark-gfm": "4.0.1",
     "remark-math": "6.0.0",
-    "mdast-util-to-hast": "13.2.1"
+    "remark-parse": "11.0.0",
+    "unified": "11.0.5",
+    "yaml": "2.8.2",
+    "zod": "4.3.6"
   }
 }

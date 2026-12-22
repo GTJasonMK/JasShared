@@ -1,4 +1,4 @@
-import { readFrontmatterString } from "./content-common";
+import { readFrontmatterString } from "../content-common";
 
 export interface NoteCategory { id: string; name: string; parentId?: string }
 export interface NoteCategoryNode extends NoteCategory { depth: number }

@@ -1,9 +1,14 @@
 import type { FrontmatterHelpExample } from "./frontmatterHelpSchema";
 
 const PROJECT_RAW = `---
+document: jas.document
+schemaVersion: 2
+kind: project
+id: doc_example_project
+slug: example-project
 publication: draft
-name: JasBlogEditor
-description: 用于本地编辑 JasBlog 内容并交给 GitHub Pages 自动部署的桌面编辑器。
+title: JasBlogEditor
+summary: 用于本地编辑 JasBlog 内容并交给 GitHub Pages 自动部署的桌面编辑器。
 github: https://github.com/your-name/JasBlogEditor
 demo: https://example.com/editor-preview
 date: 2026-04-03
@@ -51,7 +56,7 @@ export const FRONTMATTER_PROJECT_HELP_EXAMPLE: FrontmatterHelpExample = {
     "当文档要被项目列表和详情页同时消费时，project 应该优先突出“这个项目是什么、解决什么问题、怎么试用”。",
   commonPatterns: [
     "详情页顶部是圆角展台卡片：最顶端一条墨色细线标识项目类型，下方纸色区域放金色「开源项目」标签、标题、描述、墨色 GitHub 按钮与技术栈标签——像轻量的产品信息展板。",
-    "frontmatter 里的 `name/description/github` 会影响 Hero 区信息，建议写得简洁、可读。",
+    "frontmatter 里的 `title/summary/github` 会影响 Hero 区信息，建议写得简洁、可读。",
     "正文第一段先说明项目定位，避免一上来堆实现细节或开发故事。",
     "功能亮点用列表最清晰；技术栈放在 `techStack`，不要在正文重复罗列一遍相同信息。",
   ],
@@ -66,11 +71,11 @@ export const FRONTMATTER_PROJECT_HELP_EXAMPLE: FrontmatterHelpExample = {
       id: "project-minimal-card",
       title: "最小项目卡片",
       description:
-        "如果你只是想先把项目挂到列表页，最少写 `name/description/github` 就够用。",
+        "如果你只是想先把项目挂到列表页，最少写 `title/summary/github` 就够用。",
       code: `---
 publication: draft
-name: JasBlogEditor
-description: 面向 JasBlog 工作流的本地内容编辑器。
+title: JasBlogEditor
+summary: 面向 JasBlog 工作流的本地内容编辑器。
 github: https://github.com/your-name/JasBlogEditor
 tags: [tauri, markdown]
 ---
@@ -107,8 +112,8 @@ tags: [tauri, markdown]
         "项目暂时没有在线演示时，直接省略 `demo` 字段即可，不需要用占位链接凑完整。",
       code: `---
 publication: draft
-name: JasBlogEditor
-description: 用于本地编辑 JasBlog 内容的桌面工具。
+title: JasBlogEditor
+summary: 用于本地编辑 JasBlog 内容的桌面工具。
 github: https://github.com/your-name/JasBlogEditor
 tags: [tauri, react]
 ---

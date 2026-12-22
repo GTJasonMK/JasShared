@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import sharp from "sharp";
-import { parsePhotos } from "../packages/content-core/src/photography";
+import { parsePhotos } from "../packages/content-core/src/site/photography";
 import { readPhotos as getPhotos } from "../packages/site-tools/src/workspace";
 import { importPhoto } from "../packages/site-tools/src/media";
 

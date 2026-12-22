@@ -1,9 +1,14 @@
 import type { FrontmatterHelpExample } from "./frontmatterHelpSchema";
 
 const ROADMAP_RAW = `---
+document: jas.document
+schemaVersion: 2
+kind: roadmap
+id: doc_example_roadmap
+slug: example-roadmap
 publication: draft
 title: 帮助页写作指南完善计划
-description: 为 frontmatter 分类补齐各类文档的完整示例与写作说明
+summary: 为 frontmatter 分类补齐各类文档的完整示例与写作说明
 status: active
 date: 2026-04-03
 ---

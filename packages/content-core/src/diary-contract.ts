@@ -15,7 +15,7 @@ export interface DiaryEntrySummaryLike {
   title: string;
   date: string;
   time: string;
-  excerpt: string;
+  summary: string;
   tags: string[];
   mood?: string;
   weather?: string;
@@ -26,7 +26,7 @@ export interface DiaryDaySummary {
   slug: string;
   title: string;
   date: string;
-  excerpt: string;
+  summary: string;
   tags: string[];
   entryCount: number;
   mood?: string;
@@ -91,7 +91,7 @@ export function buildDiaryDaySummary<T extends DiaryEntrySummaryLike>(date: stri
     slug: date,
     title: sortedEntries.length === 1 ? sortedEntries[0].title : `${date} 考研日志`,
     date,
-    excerpt: latestEntry.excerpt || sortedEntries.map((entry) => entry.excerpt).find(Boolean) || "",
+    summary: latestEntry.summary || sortedEntries.map((entry) => entry.summary).find(Boolean) || "",
     tags: Array.from(new Set(sortedEntries.flatMap((entry) => entry.tags))).sort(),
     entryCount: sortedEntries.length,
     mood: latestEntry.mood || reverseEntries.map((entry) => entry.mood).find(Boolean),

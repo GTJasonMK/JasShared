@@ -1,9 +1,14 @@
 import type { FrontmatterHelpExample } from "./frontmatterHelpSchema";
 
 const GRAPH_RAW = `---
+document: jas.document
+schemaVersion: 2
+kind: graph
+id: doc_example_graph
+slug: example-graph
 publication: draft
-name: 前端渲染能力图谱
-description: 用图谱梳理 Markdown 渲染、frontmatter 与特殊块语法之间的关系
+title: 前端渲染能力图谱
+summary: 用图谱梳理 Markdown 渲染、frontmatter 与特殊块语法之间的关系
 date: 2026-04-03
 ---
 
