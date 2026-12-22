@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
-import { SECTION_IDS, configuredSections, removeSiteSection, parseSiteConfig, visibleNavigation, stableDocumentId, readPublication, normalizeContentMetadata, createContentDraft, parseMarkdownContent, serializeContentDocument, type SiteConfig } from "../packages/content-core/src/index";
+import { SECTION_IDS, configuredSections, removeSiteSection, parseSiteConfig, visibleNavigation, stableDocumentId, readPublication, normalizeDocumentMetadata, createDocumentDraft, parseDocumentSource, serializeDocumentSource, type SiteConfig } from "../packages/content-core/src/index";
 import { atomicWrite, fileVersion, withWorkspaceLock, writeVersioned } from "../packages/site-tools/src/files";
 import { readSite, loadWorkspace, validateWorkspace, PHOTO_FILE, SITE_FILE } from "../packages/site-tools/src/workspace";
 import { migrateWorkspace } from "../packages/site-tools/src/migrate";
@@ -146,18 +146,18 @@ test("migration rejects a backup directory owned by another workspace before cha
 
 test("publication is explicit and independent of roadmap status; draft creation preserves YAML", () => {
   assert.throws(() => readPublication(undefined));
-  const missing = normalizeContentMetadata({ title: "unfinished", status: "active" }, "roadmap");
+  const missing = normalizeDocumentMetadata({ title: "unfinished", status: "active" }, "roadmap");
   assert.equal(missing.metadata.publication, undefined);
   assert.match(missing.issues.join(" "), /publication/);
   const raw = '\uFEFF---\r\n# keep\r\ntitle: Synthetic\r\npublication: published\r\ncustom: yes\r\n---\r\nbody\r\n';
-  const draft = createContentDraft(raw, "page");
+  const draft = createDocumentDraft(raw, "page");
   assert.ok(draft.startsWith('\uFEFF---\r\n# keep'));
   assert.ok(draft.endsWith('body\r\n'));
-  assert.equal(parseMarkdownContent(draft, "page").metadata.publication, "draft");
-  const parsed = parseMarkdownContent('---\ntitle: Synthetic\npublication: draft\ndisplay:\n  cover: { src: /media/test.webp, alt: Synthetic, width: 20, height: 10 }\n---\nbody', "page");
-  const saved = serializeContentDocument({ ...parsed, type: "page", frontmatterBlock: parsed.frontmatterBlock!, metadata: { ...parsed.metadata, display: { cover: undefined, toc: false } }, metadataDirty: true });
-  assert.deepEqual(parseMarkdownContent(saved, "page").issues, []);
-  assert.equal(parseMarkdownContent(saved, "page").metadata.display?.cover, undefined);
+  assert.equal(parseDocumentSource(draft, "page").metadata.publication, "draft");
+  const parsed = parseDocumentSource('---\ntitle: Synthetic\npublication: draft\ndisplay:\n  cover: { src: /media/test.webp, alt: Synthetic, width: 20, height: 10 }\n---\nbody', "page");
+  const saved = serializeDocumentSource({ ...parsed, kind: "page", frontmatterBlock: parsed.frontmatterBlock!, metadata: { ...parsed.metadata, display: { cover: undefined, toc: false } }, metadataDirty: true });
+  assert.deepEqual(parseDocumentSource(saved, "page").issues, []);
+  assert.equal(parseDocumentSource(saved, "page").metadata.display?.cover, undefined);
 });
 
 test("migration preserves creative content, backs up original bytes and is repeatable", async () => {
@@ -295,7 +295,7 @@ test("发布构建前保存首次时间并纳入提交，构建失败后重试�
     let first = "";
     const failing: CommandRunner = async (command, args, cwd) => {
       if (command === "npm") {
-        first = parseMarkdownContent(fs.readFileSync(path.join(fixture.root, file), "utf8"), "note").metadata.publishedAt!;
+        first = parseDocumentSource(fs.readFileSync(path.join(fixture.root, file), "utf8"), "note").metadata.publishedAt!;
         assert.ok(first.endsWith("Z"));
         throw new Error("Synthetic build failure");
       }
@@ -304,10 +304,10 @@ test("发布构建前保存首次时间并纳入提交，构建失败后重试�
     await assert.rejects(publishWorkspace(fixture.root, fixture.stateDirectory, () => {}, { run: failing, verify: async () => true }), /build failure/);
     assert.equal(git(fixture.root, "log", "-1", "--format=%s"), "Synthetic baseline");
     await publishWorkspace(fixture.root, fixture.stateDirectory, () => {}, { run: fixture.runner, verify: async () => true });
-    assert.equal(parseMarkdownContent(git(fixture.root, "show", `HEAD:${file}`), "note").metadata.publishedAt, first);
+    assert.equal(parseDocumentSource(git(fixture.root, "show", `HEAD:${file}`), "note").metadata.publishedAt, first);
     write(fixture.root, file, fs.readFileSync(path.join(fixture.root, file), "utf8") + "Edited body\n");
     await publishWorkspace(fixture.root, fixture.stateDirectory, () => {}, { run: fixture.runner, verify: async () => true });
-    assert.equal(parseMarkdownContent(git(fixture.root, "show", `HEAD:${file}`), "note").metadata.publishedAt, first);
+    assert.equal(parseDocumentSource(git(fixture.root, "show", `HEAD:${file}`), "note").metadata.publishedAt, first);
   } finally { fixture.cleanup(); }
 });
 

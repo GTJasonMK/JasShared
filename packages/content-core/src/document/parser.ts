@@ -1,4 +1,4 @@
-import { parseMarkdownContent, type ParsedContentDocument } from "./source";
+import { parseDocumentSource, type ParsedDocumentSource } from "./source";
 import { isPublishableDocumentKind, isValidDocumentId, isValidDocumentSlug, normalizeDocumentSlug, stableDocumentId } from "./identity";
 import { getDocumentKindDefinition } from "./registry";
 import { DOCUMENT_SCHEMA, DOCUMENT_SCHEMA_VERSION, type CommonDocumentMetadata, type DocumentEnvelope, type DocumentKindId, type DocumentIssue, type DocumentSourceState } from "./types";
@@ -21,7 +21,7 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function buildMetadata(parsed: ParsedContentDocument): CommonDocumentMetadata {
+function buildMetadata(parsed: ParsedDocumentSource): CommonDocumentMetadata {
   const metadata = parsed.metadata as unknown as Record<string, unknown>;
   return {
     title: text(metadata.title),
@@ -41,18 +41,18 @@ function buildMetadata(parsed: ParsedContentDocument): CommonDocumentMetadata {
   };
 }
 
-function buildFields(parsed: ParsedContentDocument, kind: DocumentKindId): Record<string, unknown> {
+function buildFields(parsed: ParsedDocumentSource, kind: DocumentKindId): Record<string, unknown> {
   const metadata = parsed.metadata as unknown as Record<string, unknown>;
   return Object.fromEntries(getDocumentKindDefinition(kind).fields.extension.filter((key) => metadata[key] !== undefined).map((key) => [key, metadata[key]]));
 }
 
-function buildExtensions(parsed: ParsedContentDocument, kind: DocumentKindId): Record<string, unknown> {
+function buildExtensions(parsed: ParsedDocumentSource, kind: DocumentKindId): Record<string, unknown> {
   const { common, extension } = getDocumentKindDefinition(kind).fields;
   const known = new Set([...common, ...extension, ...IDENTITY_FIELDS]);
   return Object.fromEntries(Object.entries(parsed.frontmatterRaw).filter(([key]) => !known.has(key)));
 }
 
-function buildSource(parsed: ParsedContentDocument, kind: DocumentKindId): DocumentSourceState {
+function buildSource(parsed: ParsedDocumentSource, kind: DocumentKindId): DocumentSourceState {
   return {
     frontmatterRaw: parsed.frontmatterRaw,
     frontmatterBlock: parsed.frontmatterBlock,
@@ -64,7 +64,7 @@ function buildSource(parsed: ParsedContentDocument, kind: DocumentKindId): Docum
 }
 
 export function parseDocumentEnvelope(input: ParseDocumentEnvelopeInput): DocumentEnvelope {
-  const parsed = parseMarkdownContent(input.raw, input.kind);
+  const parsed = parseDocumentSource(input.raw, input.kind);
   const raw = parsed.frontmatterRaw;
   const definition = getDocumentKindDefinition(input.kind);
   const fallbackSlug = normalizeDocumentSlug(input.slug);

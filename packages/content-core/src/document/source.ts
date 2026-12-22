@@ -5,7 +5,7 @@ import type { ContentMetadata, DocumentKindId, LineEnding } from "../types";
 
 export { parseRoadmapItemsFromContent } from "../roadmap-content";
 
-export interface ParsedContentDocument {
+export interface ParsedDocumentSource {
   metadata: ContentMetadata;
   issues: string[];
   frontmatterRaw: Record<string, unknown>;
@@ -16,25 +16,25 @@ export interface ParsedContentDocument {
   lineEnding: LineEnding;
 }
 
-export function parseMarkdownContent(raw: string, type: DocumentKindId): ParsedContentDocument {
+export function parseDocumentSource(raw: string, type: DocumentKindId): ParsedDocumentSource {
   const hasBom = raw.startsWith("\uFEFF");
   const text = hasBom ? raw.slice(1) : raw;
   const lineEnding: LineEnding = text.includes("\r\n") ? "crlf" : "lf";
   const match = text.match(/^(---\r?\n)([\s\S]*?)(\r?\n---\r?\n?)([\s\S]*)$/);
   const base = { content: (match ? match[4] : text).replace(/\r\n/g, "\n"), frontmatterBlock: match ? match[1] + match[2] + match[3] : null, hasFrontmatter: !!match, hasBom, lineEnding };
-  if (!match) return { ...base, ...normalizeContentMetadata(type === "markdown" ? {} : { publication: "draft" }, type), frontmatterRaw: {} };
+  if (!match) return { ...base, ...normalizeDocumentMetadata(type === "markdown" ? {} : { publication: "draft" }, type), frontmatterRaw: {} };
   let fields: Record<string, unknown>;
   try {
     const parsed: unknown = parseYAML(match[2]);
     if (parsed !== undefined && parsed !== null && (typeof parsed !== "object" || Array.isArray(parsed))) throw new Error("frontmatter 必须为字段对象。");
     fields = (parsed ?? {}) as Record<string, unknown>;
   } catch (error) {
-    return { ...base, metadata: normalizeContentMetadata(type === "markdown" ? {} : { publication: "draft" }, type).metadata, issues: [`${type} frontmatter YAML 解析失败：${errorMessage(error)}`], frontmatterRaw: {} };
+    return { ...base, metadata: normalizeDocumentMetadata(type === "markdown" ? {} : { publication: "draft" }, type).metadata, issues: [`${type} frontmatter YAML 解析失败：${errorMessage(error)}`], frontmatterRaw: {} };
   }
-  return { ...base, ...normalizeContentMetadata(fields, type), frontmatterRaw: fields };
+  return { ...base, ...normalizeDocumentMetadata(fields, type), frontmatterRaw: fields };
 }
 
-export function normalizeContentMetadata(fields: Record<string, unknown>, type: DocumentKindId): { metadata: ContentMetadata; issues: string[] } {
+export function normalizeDocumentMetadata(fields: Record<string, unknown>, type: DocumentKindId): { metadata: ContentMetadata; issues: string[] } {
   const issues: string[] = [];
   const definition = getDocumentKindDefinition(type);
   const { schemas, defaults } = definition.fields;

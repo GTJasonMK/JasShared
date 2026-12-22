@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assertNoteCategoryReferences, filterNotesByCategory, flattenNoteCategories, noteCategoryDescendants, noteCategoryPath, parseNoteCategories, parseMarkdownContent, serializeContentDocument, UNCATEGORIZED_NOTES, type NoteMetadata } from "../packages/content-core/src/index";
+import { assertNoteCategoryReferences, filterNotesByCategory, flattenNoteCategories, noteCategoryDescendants, noteCategoryPath, parseNoteCategories, parseDocumentSource, serializeDocumentSource, UNCATEGORIZED_NOTES, type NoteMetadata } from "../packages/content-core/src/index";
 
 const categories = parseNoteCategories([
   { id: "math", name: "数学" },
@@ -38,14 +38,14 @@ test("分类改名和重新挂载不修改文档引用，删除仍被草稿引�
 
 test("设置和清除笔记分类保留正文、YAML 注释、未知字段和原始换行", () => {
   const raw = '\uFEFF---\r\n# 保留注释\r\ntitle: 示例\r\npublication: draft\r\ncustom: { keep: true }\r\n---\r\n保留正文\r\n';
-  const parsed = parseMarkdownContent(raw, "note");
-  const save = (metadata: NoteMetadata, source = parsed) => serializeContentDocument({ ...source, type: "note", frontmatterBlock: source.frontmatterBlock!, metadata, metadataDirty: true });
+  const parsed = parseDocumentSource(raw, "note");
+  const save = (metadata: NoteMetadata, source = parsed) => serializeDocumentSource({ ...source, kind: "note", frontmatterBlock: source.frontmatterBlock!, metadata, metadataDirty: true });
   const assigned = save({ ...parsed.metadata as NoteMetadata, category: "integral" });
-  const next = parseMarkdownContent(assigned, "note");
+  const next = parseDocumentSource(assigned, "note");
   assert.equal((next.metadata as NoteMetadata).category, "integral");
   assert.ok(assigned.startsWith('\uFEFF---\r\n# 保留注释'));
   assert.ok(assigned.includes('custom: { keep: true }'));
   assert.ok(assigned.endsWith('保留正文\r\n'));
-  assert.equal((parseMarkdownContent(save({ ...next.metadata as NoteMetadata, category: undefined }, next), "note").metadata as NoteMetadata).category, undefined);
-  assert.match(parseMarkdownContent('---\npublication: draft\ncategory: [a]\n---\n正文', "note").issues.join(" "), /note.category/);
+  assert.equal((parseDocumentSource(save({ ...next.metadata as NoteMetadata, category: undefined }, next), "note").metadata as NoteMetadata).category, undefined);
+  assert.match(parseDocumentSource('---\npublication: draft\ncategory: [a]\n---\n正文', "note").issues.join(" "), /note.category/);
 });
