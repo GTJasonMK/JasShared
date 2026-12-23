@@ -40,7 +40,7 @@ test("document identities remain stable and separate from public addresses", () 
 test("envelope model uses kind-specific body projections", () => {
   const graph = parseDocumentEnvelope({ kind: "graph", raw: "---\ntitle: Graph\nsummary: Test\npublication: published\n---\n```graph\n{\"nodes\":[],\"edges\":[]}\n```\n", storagePath: "content/graphs/graph.md", slug: "graph" });
   const roadmap = parseDocumentEnvelope({ kind: "roadmap", raw: "---\ntitle: Plan\nsummary: Test\npublication: published\n---\n- [ ] First `high`\n", storagePath: "content/roadmaps/plan.md", slug: "plan" });
-  assert.equal((graph.model as { nodes: unknown[] }).nodes.length, 0);
+  assert.equal((graph.model as { graphData: { nodes: unknown[] } }).graphData.nodes.length, 0);
   assert.equal((roadmap.model as { items: unknown[] }).items.length, 1);
 });
 

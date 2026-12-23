@@ -68,10 +68,32 @@ test("损坏图片导入失败后保留清单，已有作品目录与缺失图�
     const existing = path.join(root, "public/photography/broken");
     fs.mkdirSync(existing, { recursive: true });
     fs.writeFileSync(path.join(existing, "retained.txt"), "创作成果");
-    await assert.rejects(importPhoto({ inputPath, title: "已有目录", root }), /EEXIST/);
+    await assert.rejects(importPhoto({ inputPath, title: "已有目录", root }), /作品目录已存在/);
     assert.equal(fs.readFileSync(path.join(existing, "retained.txt"), "utf8"), "创作成果");
     fs.writeFileSync(path.join(root, "content/photography/photos.json"), JSON.stringify([photo()]));
     assert.throws(() => getPhotos(root), /文件不存在/);
+  } finally { fs.rmSync(root, { recursive: true }); }
+});
+
+test("导入期间发现外部摄影清单改动时，保留清单并清理本次临时图片", async ({ mock }) => {
+  const root = workspace();
+  try {
+    const inputPath = path.join(root, "changing.jpg");
+    const manifest = path.join(root, "content/photography/photos.json");
+    const replacement = JSON.stringify([{ ...photo(), images: [{ src: "https://example.org/photo.webp", width: 2, height: 1 }] }]);
+    await sharp({ create: { width: 30, height: 20, channels: 3, background: "#808080" } }).jpeg().toFile(inputPath);
+    const read = fs.readFileSync;
+    const intercept = mock.method(fs, "readFileSync", (...args: Parameters<typeof read>) => {
+      const bytes = read(...args);
+      if (args[0] === manifest) {
+        intercept.mock.restore();
+        fs.writeFileSync(manifest, replacement);
+      }
+      return bytes;
+    });
+    await assert.rejects(importPhoto({ inputPath, title: "导入中", root }), /磁盘内容已变化/);
+    assert.equal(read(manifest, "utf8"), replacement);
+    assert.equal(fs.existsSync(path.join(root, "public/photography/changing")), false);
   } finally { fs.rmSync(root, { recursive: true }); }
 });
 

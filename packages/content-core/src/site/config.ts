@@ -1,5 +1,5 @@
 import { parseNoteCategories, type NoteCategory } from "./categories";
-import { isPublishableDocumentKind, isValidDocumentId, documentRefKey, type ContentRef } from "../document";
+import { isLocalAsset, isPublishableDocumentKind, isValidDocumentId, documentRefKey, type ContentRef } from "../document";
 import type { CollectionItem, CollectionRule } from "../types";
 import { siteViewRenderers } from "./templates";
 
@@ -154,10 +154,10 @@ function parseBackground(value: unknown, options: { draft?: boolean }): NonNulla
   const row = object(value, "背景配置", ["desktop", "mobile", "alt"]);
   const asset = (input: unknown, label: string) => {
     if (input === undefined) return undefined;
-    if (typeof input !== "string" || !/^\/(?:media|photography|backgrounds)\/[\p{L}\p{N}_.\/-]+$/u.test(input)) throw new Error(`${label}必须是本地素材地址。`);
+    if (typeof input !== "string" || !isLocalAsset(input)) throw new Error(`${label}必须是本地素材地址。`);
     return input;
   };
-  const alt = typeof row.alt === "string" ? row.alt.trim() : "";
-  if (!options.draft && !alt) throw new Error("背景描述必须填写。");
+  if (typeof row.alt !== "string" || (!options.draft && !row.alt.trim())) throw new Error("背景描述必须填写。");
+  const alt = options.draft ? row.alt : row.alt.trim();
   return { desktop: asset(row.desktop, "桌面背景"), mobile: asset(row.mobile, "移动背景"), alt };
 }

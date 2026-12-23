@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import { assertDocumentIdentities, assertSiteViews, contentSummary, type SiteConfig } from "@jas/content-core";
+import { assertDocumentIdentities, assertSiteViews, contentSummary, parseFriends, type SiteConfig } from "@jas/content-core";
 import { migrateSiteConfig, migrateTemplateManifest } from "@jas/content-core/site/migration";
-import { fileVersion, withWorkspaceLock, workspaceFile } from "./files";
+import { withWorkspaceLock, workspaceFile } from "./files";
 import { applyMigrationFiles, migrationDigest, type MigrationFile } from "./migration-journal";
-import { readPhotos, SITE_FILE, TEMPLATE_MANIFEST_FILE, workspaceDocuments, workspaceRoutePlan } from "./workspace";
+import { readFriendsSnapshot, readPhotos, SITE_FILE, TEMPLATE_MANIFEST_FILE, workspaceDocuments, workspaceRoutePlan } from "./workspace";
 import { publicationState } from "./publish";
 
 const journal = "site-views-migration.json";
@@ -57,6 +57,7 @@ export async function migrateWorkspace(root: string, backupDirectory: string, op
         const records: unknown = JSON.parse(raw);
         if (!records || typeof records !== "object" || Array.isArray(records)) throw new Error("编辑器恢复记录格式无效，原始文件已保留。");
         const previousVersion = migrationDigest(siteFile.original!);
+        const friends = readFriendsSnapshot(root);
         for (const [key, value] of Object.entries(records)) {
           if (key !== `site:${canonicalRoot}` && !key.startsWith(`site-backup:${canonicalRoot}:`)) continue;
           if (!value || typeof value !== "object" || Array.isArray(value) || !("site" in value)) throw new Error("站点恢复草稿格式无效，原始文件已保留。");
@@ -65,8 +66,10 @@ export async function migrateWorkspace(root: string, backupDirectory: string, op
           const draftManifest = row.templateManifest == null ? manifest : migrateTemplateManifest(row.templateManifest);
           assertSiteViews(draftSite, draftManifest, documents);
           const sameBase = key === `site:${canonicalRoot}` && row.siteVersion === previousVersion;
-          const { templateManifest: previousManifest, ...previousDraft } = row;
-          Object.assign(records, { [key]: { ...previousDraft, site: draftSite, ...(previousManifest == null ? {} : { templateManifest: draftManifest }), ...(sameBase ? { siteVersion: migrationDigest(siteFile.next) } : {}) } });
+          const draftFriends = row.friends === undefined ? friends.value : parseFriends(row.friends);
+          const friendsVersion = row.friends === undefined ? friends.version : row.friendsVersion ?? "";
+          if (typeof friendsVersion !== "string") throw new Error("站点恢复草稿的友链版本无效，原始文件已保留。");
+          Object.assign(records, { [key]: { ...row, site: draftSite, friends: draftFriends, friendsVersion, templateManifest: draftManifest, ...(sameBase ? { siteVersion: migrationDigest(siteFile.next) } : {}) } });
         }
         return JSON.stringify(records) === JSON.stringify(JSON.parse(raw)) ? raw : json(records);
       });

@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-export { generateHeadingId as generateId } from "@jas/content-core/heading-content";
 export function extractText(children: ReactNode): string {
   if (typeof children === "string") return children;
   if (typeof children === "number") return String(children);

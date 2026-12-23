@@ -6,32 +6,53 @@ import {
   resolveSitePresentation, siteDocumentReferences, sitePathKey, siteRouteKeys, siteViewRenderers, type SiteConfig, type Photo, type SiteWorkspaceData, type Friend,
   type TemplateManifest, type ContentSummary, type DocumentEnvelope,
 } from "@jas/content-core";
-import { fileVersion, markdownFiles, workspaceFile } from "./files";
+import { contentVersion, markdownFiles, workspaceFile } from "./files";
 
 export const SITE_FILE = "content/site.json";
 export const PHOTO_FILE = "content/photography/photos.json";
 export const FRIENDS_FILE = "content/friends.json";
 export const TEMPLATE_MANIFEST_FILE = "content/template-manifest.json";
 
-export function readSite(root = process.cwd(), options: { draft?: boolean } = {}): SiteConfig {
-  return parseSiteConfig(JSON.parse(fs.readFileSync(workspaceFile(root, SITE_FILE), "utf8")), options);
-}
-
-export function readPhotos(root = process.cwd()): Photo[] {
-  const photos = parsePhotos(JSON.parse(fs.readFileSync(workspaceFile(root, PHOTO_FILE), "utf8")));
-  for (const photo of photos) for (const image of photo.images) {
-    if (image.src.startsWith("/")) {
-      const file = workspaceFile(root, `public${image.src}`);
-      if (!fs.statSync(file).isFile()) throw new Error(`摄影图片不是普通文件：${image.src}`);
-    }
+function readJsonSnapshot(file: string, missing?: { value: unknown }) {
+  let bytes: Buffer;
+  try { bytes = fs.readFileSync(file); }
+  catch (error) {
+    if (missing && (error as NodeJS.ErrnoException).code === "ENOENT") return { value: missing.value, version: "" };
+    throw error;
   }
-  return photos;
+  return { value: JSON.parse(bytes.toString("utf8")) as unknown, version: contentVersion(bytes) };
 }
 
-export function readFriends(root = process.cwd()): Friend[] {
-  const file = workspaceFile(root, FRIENDS_FILE, true);
-  return fs.existsSync(file) ? parseFriends(JSON.parse(fs.readFileSync(file, "utf8"))) : [];
+function readSiteSnapshot(root: string, options?: { draft?: boolean }) {
+  const { value, version } = readJsonSnapshot(workspaceFile(root, SITE_FILE));
+  return { value: parseSiteConfig(value, options), version };
 }
+
+export function readSite(root = process.cwd(), options?: { draft?: boolean }): SiteConfig { return readSiteSnapshot(root, options).value; }
+
+function assertLocalAssetFile(root: string, src: string) {
+  if (src.startsWith("/") && !fs.statSync(workspaceFile(root, `public${src}`)).isFile()) throw new Error(`素材不是普通文件：${src}`);
+}
+
+export function assertPhotoAssets(root: string, photos: readonly Photo[]) {
+  for (const photo of photos) for (const image of photo.images) assertLocalAssetFile(root, image.src);
+}
+
+export function readPhotosSnapshot(root: string) {
+  const { value, version } = readJsonSnapshot(workspaceFile(root, PHOTO_FILE));
+  const photos = parsePhotos(value);
+  assertPhotoAssets(root, photos);
+  return { value: photos, version };
+}
+
+export function readPhotos(root = process.cwd()): Photo[] { return readPhotosSnapshot(root).value; }
+
+export function readFriendsSnapshot(root: string) {
+  const { value, version } = readJsonSnapshot(workspaceFile(root, FRIENDS_FILE, true), { value: [] });
+  return { value: parseFriends(value), version };
+}
+
+export function readFriends(root = process.cwd()): Friend[] { return readFriendsSnapshot(root).value; }
 
 export function readTemplateManifest(root = process.cwd()): TemplateManifest {
   return parseTemplateManifest(JSON.parse(fs.readFileSync(workspaceFile(root, TEMPLATE_MANIFEST_FILE), "utf8")));
@@ -73,24 +94,26 @@ export function workspaceRoutePlan(root: string, site: SiteConfig, manifest: Tem
 }
 
 function readWorkspace(root: string) {
-  const site = readSite(root);
-  const photos = readPhotos(root);
-  const friends = readFriends(root);
+  const { value: site, version: siteVersion } = readSiteSnapshot(root);
+  const { value: photos, version: photoVersion } = readPhotosSnapshot(root);
+  const { value: friends, version: friendsVersion } = readFriendsSnapshot(root);
   const templateManifest = readTemplateManifest(root);
   const all = workspaceDocuments(root);
   assertDocumentIdentities(all.map((item) => item.envelope));
   const content = all.map(({ envelope }) => contentSummary(envelope));
-  const documents = Object.fromEntries(content.map((item) => [item.path, item.publication]));
-  assertSiteViews(site, templateManifest, content);
-  const friendsFile = workspaceFile(root, FRIENDS_FILE, true);
-  const data: SiteWorkspaceData = { site, photos, friends, templateManifest, content, documents, siteVersion: fileVersion(workspaceFile(root, SITE_FILE)), photoVersion: fileVersion(workspaceFile(root, PHOTO_FILE)), friendsVersion: fs.existsSync(friendsFile) ? fileVersion(friendsFile) : "" };
+  const data: SiteWorkspaceData = { site, photos, friends, templateManifest, content, siteVersion, photoVersion, friendsVersion };
   return { data, all };
 }
 
-export function loadWorkspace(root: string): SiteWorkspaceData { return readWorkspace(root).data; }
+export function loadWorkspace(root: string): SiteWorkspaceData {
+  const { data } = readWorkspace(root);
+  assertSiteViews(data.site, data.templateManifest, data.content);
+  return data;
+}
 
 export function validateWorkspace(root: string) {
   const { data, all } = readWorkspace(root);
+  for (const src of [data.site.background?.desktop, data.site.background?.mobile]) if (src) assertLocalAssetFile(root, src);
   assertNoteCategoryReferences(data.site.noteCategories, data.content.filter((item) => item.ref.kind === "note" && item.publication === "published").map((item) => ({ path: item.path, category: item.category })));
   const refs = new Set(data.content.map(({ ref }) => documentRefKey(ref)));
   for (const { relative, envelope } of all) {
@@ -103,10 +126,7 @@ export function validateWorkspace(root: string) {
     const item = contentSummary(envelope);
     if (envelope.kind === "diary" && !isCalendarDate(item.date ?? "")) throw new Error(`考研日志日期无效：${relative}`);
     const cover = envelope.metadata.display?.cover;
-    if (cover?.src.startsWith("/")) {
-      const file = workspaceFile(root, `public${cover.src}`);
-      if (!fs.statSync(file).isFile()) throw new Error(`文档封面不是普通文件：${relative}`);
-    }
+    if (cover) assertLocalAssetFile(root, cover.src);
   }
   return workspaceRoutePlan(root, data.site, data.templateManifest, data.content, data.photos);
 }

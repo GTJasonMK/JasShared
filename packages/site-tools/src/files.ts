@@ -4,10 +4,12 @@ import os from "node:os";
 import { createHash, randomUUID } from "node:crypto";
 
 export function editorStateDirectory(): string {
+  if (process.platform === "darwin") return path.join(os.homedir(), "Library", "Application Support", "JasBlogEditor");
   return path.join(process.platform === "win32" ? process.env.APPDATA ?? path.join(os.homedir(), "AppData/Roaming") : process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local/share"), "JasBlogEditor");
 }
 
-export function fileVersion(file: string): string { return createHash("sha256").update(fs.readFileSync(file)).digest("hex"); }
+export function contentVersion(bytes: string | Buffer): string { return createHash("sha256").update(bytes).digest("hex"); }
+export function fileVersion(file: string): string { return contentVersion(fs.readFileSync(file)); }
 
 export function workspaceFile(root: string, relative: string, create = false): string {
   const canonicalRoot = fs.realpathSync(root);
@@ -16,8 +18,9 @@ export function workspaceFile(root: string, relative: string, create = false): s
   let current = canonicalRoot;
   for (const part of path.relative(canonicalRoot, destination).split(path.sep)) {
     current = path.join(current, part);
-    if (!fs.existsSync(current)) { if (create) continue; throw new Error(`文件不存在：${relative}`); }
-    if (fs.lstatSync(current).isSymbolicLink()) throw new Error(`受管路径不接受符号链接：${relative}`);
+    const entry = fs.lstatSync(current, { throwIfNoEntry: false });
+    if (!entry) { if (create) continue; throw new Error(`文件不存在：${relative}`); }
+    if (entry.isSymbolicLink()) throw new Error(`受管路径不接受符号链接：${relative}`);
   }
   return destination;
 }
@@ -33,16 +36,16 @@ export function atomicWrite(file: string, bytes: string | Buffer): void {
 }
 
 export function writeVersioned(file: string, value: unknown, expected: string): string {
-  if (!expected || fileVersion(file) !== expected) throw new Error("磁盘内容已变化，请重新载入或另存草稿。");
-  atomicWrite(file, JSON.stringify(value, null, 2) + "\n");
-  return fileVersion(file);
+  if (!expected) throw new Error("缺少磁盘版本，请重新载入。");
+  return writeOptionalVersioned(file, value, expected);
 }
 
 export function writeOptionalVersioned(file: string, value: unknown, expected: string): string {
   const actual = fs.existsSync(file) ? fileVersion(file) : "";
   if (actual !== expected) throw new Error("磁盘内容已变化，请重新载入或另存草稿。");
-  atomicWrite(file, JSON.stringify(value, null, 2) + "\n");
-  return fileVersion(file);
+  const bytes = JSON.stringify(value, null, 2) + "\n";
+  atomicWrite(file, bytes);
+  return contentVersion(bytes);
 }
 
 export async function withWorkspaceLock<T>(root: string, operation: () => T | Promise<T>): Promise<T> {

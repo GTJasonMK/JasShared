@@ -1,7 +1,7 @@
 import { isPublishableDocumentKind, type ContentRef } from "../document";
 import { parseSiteConfig, type SiteConfig } from "./config";
 import type { ContentSummary } from "./operations";
-import { defaultSiteTemplateManifest, parseTemplateManifest, siteViewRenderer, type SiteViewRenderer, type TemplateManifest } from "./templates";
+import { defaultSiteTemplateManifest, parseTemplateManifest, siteViewRenderer, type TemplateManifest } from "./templates";
 
 function record(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label}必须为对象，原始内容已保留。`);

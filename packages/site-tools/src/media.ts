@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { isLocalAsset, parsePhotos, type Photo, type PhotoImage, type CoverImage } from "@jas/content-core";
 import { atomicWrite, fileVersion, withWorkspaceLock, workspaceFile, writeVersioned } from "./files";
-import { PHOTO_FILE, readPhotos, workspaceDocuments } from "./workspace";
+import { assertPhotoAssets, PHOTO_FILE, readPhotos, readPhotosSnapshot, readSite, SITE_FILE, workspaceDocuments } from "./workspace";
 
 export interface ImportPhotoOptions { inputPath: string; title: string; alt?: string; id?: string; category?: string; takenAt?: string; location?: string; camera?: string; root?: string; requestId?: string }
 interface ImportCheckpoint { signature: string; sourceHash: string; complete: boolean; images: Record<string, { hash: string; width: number; height: number }> }
@@ -25,7 +25,7 @@ export async function importPhoto({ inputPath, title, alt, id, requestId, root =
   const photoId = id ?? path.parse(inputPath).name.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, "-").replace(/^-+|-+$/g, "");
   const [draft] = parsePhotos([{ id: photoId, title, alt: alt ?? title, ...details, publication: "draft", images: [{ src: `/photography/${photoId}/full.webp`, width: 1, height: 1 }] }]);
   return withWorkspaceLock(root, async () => {
-    const photos = readPhotos(root);
+    const { value: photos, version } = readPhotosSnapshot(root);
     if (requestId && !/^[A-Za-z0-9_-]{1,80}$/.test(requestId)) throw new Error("导入请求 ID 无效。");
     const journal = requestId ? workspaceFile(root, `.run/import-${requestId}.json`, true) : null;
     const signature = createHash("sha256").update(JSON.stringify({ draft, inputPath: path.resolve(inputPath) })).digest("hex");
@@ -43,7 +43,7 @@ export async function importPhoto({ inputPath, title, alt, id, requestId, root =
     if (metadata.pages && metadata.pages > 1) throw new Error("摄影作品仅接受单张静态图片。");
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     if (!checkpoint) {
-      if (fs.existsSync(destination)) fs.mkdirSync(destination);
+      if (fs.existsSync(destination)) throw new Error(`作品目录已存在，已保留：${photoId}`);
       if (journal) { checkpoint = { signature, sourceHash: fileVersion(inputPath), complete: false, images: {} }; atomicWrite(journal, JSON.stringify(checkpoint)); }
       fs.mkdirSync(destination);
     } else fs.mkdirSync(destination, { recursive: true });
@@ -73,7 +73,7 @@ export async function importPhoto({ inputPath, title, alt, id, requestId, root =
       }
       images.push({ src: `/photography/${photoId}/full.webp`, width: full.width, height: full.height });
       const photo = { ...draft, images };
-      atomicWrite(workspaceFile(root, PHOTO_FILE), JSON.stringify(parsePhotos([photo, ...photos]), null, 2) + "\n");
+      writeVersioned(workspaceFile(root, PHOTO_FILE), parsePhotos([photo, ...photos]), version);
       committed = true;
       if (checkpoint && journal) { checkpoint.complete = true; atomicWrite(journal, JSON.stringify(checkpoint)); }
       return photo;
@@ -96,26 +96,33 @@ export async function importImage(root: string, inputPath: string, alt: string):
 }
 
 export function assetReferences(root: string, sources: string[]): string[] {
-  return workspaceDocuments(root).filter((document) => sources.some((src) => document.raw.includes(src) || document.raw.includes(encodeURI(src)) || document.envelope.metadata.display?.cover?.src === src)).map((document) => document.relative);
+  if (!sources.length) return [];
+  const { background } = readSite(root);
+  const references = workspaceDocuments(root).filter((document) => sources.some((src) => document.raw.includes(src) || document.raw.includes(encodeURI(src)) || document.envelope.metadata.display?.cover?.src === src)).map((document) => document.relative);
+  if (sources.some((src) => src === background?.desktop || src === background?.mobile)) references.unshift(SITE_FILE);
+  return references;
 }
 
 export async function savePhotos(root: string, input: unknown, expected: string): Promise<string> {
   const photos = parsePhotos(input);
   return withWorkspaceLock(root, () => {
-    const previous = readPhotos(root);
+    recoverMediaCleanup(root);
+    const { value: previous, version } = readPhotosSnapshot(root);
+    if (version !== expected) throw new Error("摄影清单已变化，请重新载入。");
     const retained = new Set(photos.flatMap((photo) => photo.images.map((image) => image.src)));
     const removed = previous.flatMap((photo) => photo.images.map((image) => image.src)).filter((src) => !retained.has(src));
-    const references = assetReferences(root, removed);
+    const toDelete = [...new Set(removed.filter((src) => src.startsWith("/")))];
+    const references = assetReferences(root, toDelete);
     if (references.length) throw new Error(`图片仍被以下内容引用：${references.join("、")}`);
-    for (const photo of photos) for (const image of photo.images) if (image.src.startsWith("/")) workspaceFile(root, `public${image.src}`);
-    recoverMediaCleanup(root);
-    if (fileVersion(workspaceFile(root, PHOTO_FILE)) !== expected) throw new Error("摄影清单已变化，请重新载入。");
+    assertPhotoAssets(root, photos);
+    const manifest = workspaceFile(root, PHOTO_FILE);
+    if (!toDelete.length) return writeVersioned(manifest, photos, expected);
     const journal = workspaceFile(root, ".run/media-deletions.json", true);
-    const entries = removed.filter((src) => src.startsWith("/")).map((src) => ({ src, version: fileVersion(workspaceFile(root, `public${src}`)) }));
+    const entries = toDelete.map((src) => ({ src, version: fileVersion(workspaceFile(root, `public${src}`)) }));
     atomicWrite(journal, JSON.stringify({ expected, entries }) + "\n");
-    const version = writeVersioned(workspaceFile(root, PHOTO_FILE), photos, expected);
+    const savedVersion = writeVersioned(manifest, photos, expected);
     try { recoverMediaCleanup(root); } catch (error) { throw new Error(`摄影清单已保存，图片清理未完成，请重新载入继续清理：${String(error)}`); }
-    return version;
+    return savedVersion;
   });
 }
 

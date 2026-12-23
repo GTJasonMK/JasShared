@@ -49,8 +49,10 @@ test("heading extraction ignores code fences and disambiguates repeated labels",
 test("document identities preserve Unix case and sibling renames reject directory input", () => {
   assert.notEqual(pathIdentity("/workspace/A.md"), pathIdentity("/workspace/a.md"));
   assert.equal(pathIdentity("C:\\Work\\A.md"), pathIdentity("c:/work/a.md"));
-  assert.throws(() => renameSiblingPath("/workspace/a.md", "../b", ".md"), /文件名/);
+  assert.throws(() => renameSiblingPath("/workspace/a.md", "../b", ".md"), /名称/);
   assert.equal(renameSiblingPath("/a.md", "b", ".md"), "/b.md");
+  assert.equal(renameSiblingPath("C:\\workspace/content/older.md", "new.md"), "C:\\workspace/content/new.md");
+  assert.equal(renameSiblingPath("/root/a.md", "folder"), "/root/folder");
 });
 
 test('plain docs preserve their format and persist date-only metadata edits', () => {

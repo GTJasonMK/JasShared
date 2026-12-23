@@ -5,6 +5,7 @@ import { readPublication } from "../document/publication";
 import { noteCategoryDescendants } from "./categories";
 import { navigationTargetKey, sitePathHref, type NavigationItem, type SiteConfig, type SiteViewConfig } from "./config";
 import type { ContentSummary } from "./operations";
+import type { DocumentListDetails } from "../list-models";
 import { siteViewRenderer, templateById, type SiteViewRenderer, type TemplateDescriptor, type TemplateManifest } from "./templates";
 
 export interface ResolvedSiteView extends SiteViewConfig {
@@ -28,8 +29,19 @@ export function contentSummary(document: DocumentEnvelope): ContentSummary {
   return {
     ref: { kind: document.kind, id: document.id }, path: document.storagePath, slug: document.slug,
     href: documentPublicHref(document), routeAliases: document.routeAliases, title: item.title, summary: item.summary,
-    category: item.category, tags: item.tags, publication: readPublication(document.metadata.publication), date: item.date, publishedAt: item.publishedAt,
+    category: item.category, tags: item.tags, publication: readPublication(document.metadata.publication), date: item.date, publishedAt: item.publishedAt, error: item.error, details: item.details,
   };
+}
+
+type CardKind = DocumentListDetails["kind"];
+function matchesCard<Kind extends CardKind>(details: DocumentListDetails | undefined, kind: Kind): details is Extract<DocumentListDetails, { kind: Kind }> {
+  return details?.kind === kind;
+}
+
+export function siteListItems<Kind extends CardKind>(view: Pick<ResolvedSiteView, "items">, kind: Kind) {
+  return view.items.flatMap(({ ref, details, date, tags, ...item }) => matchesCard(details, kind)
+    ? [{ ...item, ...details, id: ref.id, date: date ?? "", tags: tags ?? [] }]
+    : []);
 }
 
 export function assertSiteViews(site: SiteConfig, manifest: TemplateManifest, documents: readonly ContentSummary[]): void {
@@ -115,7 +127,7 @@ export function resolveSitePresentation(site: SiteConfig, manifest: TemplateMani
     const key = navigationTargetKey(target);
     if (target.type === "view") {
       const view = views.get(target.id);
-      if (view && (view.enabled || preview)) navigation.push({ target, label, key, href: view.href, description: view.description, renderer: view.renderer });
+      if (view) navigation.push({ target, label, key, href: view.href, description: view.description, renderer: view.renderer });
     } else {
       const document = byRef.get(documentRefKey(target.ref));
       if (!document) continue;
@@ -127,10 +139,14 @@ export function resolveSitePresentation(site: SiteConfig, manifest: TemplateMani
 }
 
 export type SitePresentation = ReturnType<typeof resolveSitePresentation>;
-export function siteViewPageSize(view: Pick<SiteViewConfig, "pageSize">): number { return view.pageSize ?? 12; }
+export const DEFAULT_SITE_PAGE_SIZE = 12;
+export function siteViewPageSize(view: Pick<ResolvedSiteView, "pageSize" | "pagination">): number | undefined {
+  return view.pagination ? view.pageSize ?? DEFAULT_SITE_PAGE_SIZE : undefined;
+}
 export function siteViewPageCount(view: ResolvedSiteView, timelineCount: number): number {
+  const size = siteViewPageSize(view);
   const count = view.renderer === "timeline" ? timelineCount : view.items.length;
-  return Math.max(1, Math.ceil(count / siteViewPageSize(view)));
+  return size === undefined ? 1 : Math.max(1, Math.ceil(count / size));
 }
 
 export function siteDocumentReferences(site: SiteConfig): ContentSummary["ref"][] {

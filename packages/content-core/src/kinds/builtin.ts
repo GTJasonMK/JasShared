@@ -44,7 +44,7 @@ export const builtinDocumentKinds: Record<DocumentKindId, DocumentKindDefinition
     fields: fields(),
     parseBody: (body) => {
       const parsed = parseGraphDocument(body);
-      return { model: parsed.graphData, issues: parsed.error ? [{ level: "error", code: "document.body.graph", message: parsed.error, field: "body" }] : [] };
+      return { model: parsed, issues: parsed.error ? [{ level: "error", code: "document.body.graph", message: parsed.error, field: "body" }] : [] };
     },
   },
   page: {

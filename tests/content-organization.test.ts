@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { defaultSiteTemplateManifest, parseFriends, parseSiteConfig, parseTemplateManifest, planSiteRoutes, resolveSitePresentation, visibleFriends, type ContentSummary } from "../packages/content-core/src/index";
+import { contentSummary, defaultSiteTemplateManifest, parseDocumentEnvelope, parseFriends, parseSiteConfig, parseTemplateManifest, planSiteRoutes, resolveSitePresentation, siteListItems, visibleFriends, type ContentSummary } from "../packages/content-core/src/index";
 import { fixtureSite } from "./site-fixture";
 
 function document(id: string, kind: ContentSummary["ref"]["kind"], slug: string, options: Partial<ContentSummary> = {}): ContentSummary {
@@ -15,6 +15,22 @@ test("展示页手动条目先按置顶和顺序排列，规则条目去重后�
   site.views.push({ id: "learn", path: "/collections/learn", title: "学习", description: "", enabled: true, templateId: "documents", rule: { tags: ["基础"], tagMode: "any" }, manualItems: [{ ref: other.ref, pinned: false, order: 2 }, { ref: manual.ref, pinned: true, order: 9 }] });
   const view = resolveSitePresentation(site, defaultSiteTemplateManifest(), [rule, other, manual]).views.find(({ id }) => id === "learn");
   assert.deepEqual(view?.items.map((item) => item.slug), ["manual", "other", "rule"]);
+});
+
+test("文档卡片直接使用公开展示页的顺序和字段，包含置顶文章与封面", () => {
+  const makeNote = (slug: string, date: string, publication: string) => contentSummary(parseDocumentEnvelope({
+    kind: "note", slug, storagePath: `content/notes/${slug}.md`,
+    raw: `---\ndocument: jas.document\nschemaVersion: 2\nkind: note\nid: doc_${slug}\nslug: ${slug}\ntitle: ${slug}\npublication: ${publication}\ndate: ${date}\ndisplay:\n  cover: { src: /media/cover.webp, alt: 封面, width: 2, height: 1 }\n---\n`,
+  }));
+  const pinned = makeNote("pinned", "2025-03-01", "published");
+  const newer = makeNote("newer", "2026-03-01", "published");
+  const draft = makeNote("draft", "2026-04-01", "draft");
+  const site = fixtureSite();
+  site.views.find(({ id }) => id === "notes")!.manualItems = [{ ref: pinned.ref, pinned: true, order: 0 }, { ref: draft.ref, pinned: true, order: 1 }];
+  const { views } = resolveSitePresentation(site, defaultSiteTemplateManifest(), [newer, pinned, draft]);
+  const items = siteListItems(views.find(({ id }) => id === "notes")!, "note");
+  assert.deepEqual(items.map(({ title }) => title), ["pinned", "newer"]);
+  assert.equal(items[0].display?.cover?.src, "/media/cover.webp");
 });
 
 test("同一种模板产生不同过滤页面，撤下最后一个入口才收回详情", () => {

@@ -2,8 +2,6 @@ import { isCalendarDate, readContentDate } from "./content-common";
 
 const DIARY_FILE_NAME_PATTERN = /^(\d{4}-\d{2}-\d{2})(?:-(\d{2})-(\d{2}))?(?:-(.+))?$/;
 
-export const DIARY_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
 export interface DiaryNameInference {
   date: string;
   time: string;
@@ -34,11 +32,7 @@ export interface DiaryDaySummary {
   location?: string;
 }
 
-function normalizeSlashes(filePath: string): string {
-  return filePath.replace(/\\/g, "/");
-}
-
-export function titleFromSlug(value: string): string {
+function titleFromSlug(value: string): string {
   return value.replace(/[-_]+/g, " ").trim();
 }
 
@@ -65,25 +59,12 @@ export function normalizeDiaryTime(value: unknown): string {
   return value;
 }
 
-export function buildDiaryEntryId(filePath: string, diaryRootPath: string): string {
-  const normalizedPath = normalizeSlashes(filePath);
-  const normalizedRoot = normalizeSlashes(diaryRootPath).replace(/\/+$/, "");
-  const prefix = normalizedRoot ? `${normalizedRoot}/` : "";
-
-  if (prefix && normalizedPath.startsWith(prefix)) {
-    return normalizedPath.slice(prefix.length).replace(/\.md$/i, "");
-  }
-  return (normalizedPath.split("/").pop() || normalizedPath).replace(/\.md$/i, "");
-}
-
-export function sortDiaryEntriesByTimeAsc<T extends Pick<DiaryEntrySummaryLike, "id" | "time">>(a: T, b: T): number {
+function sortDiaryEntriesByTimeAsc(a: DiaryEntrySummaryLike, b: DiaryEntrySummaryLike): number {
   if (a.time === b.time) return a.id.localeCompare(b.id);
   return a.time.localeCompare(b.time);
 }
 
-export function buildDiaryDaySummary<T extends DiaryEntrySummaryLike>(date: string, entries: readonly T[]): DiaryDaySummary {
-  if (entries.length === 0) throw new Error("日记聚合需要至少一条记录。");
-  const sortedEntries = [...entries].sort(sortDiaryEntriesByTimeAsc);
+function summarizeDiaryDay(date: string, sortedEntries: readonly DiaryEntrySummaryLike[]): DiaryDaySummary {
   const latestEntry = sortedEntries[sortedEntries.length - 1];
   const reverseEntries = [...sortedEntries].reverse();
 
@@ -108,6 +89,6 @@ export function groupDiaryEntries<T extends DiaryEntrySummaryLike & { error?: st
   }
   return [...groups.entries()].map(([date, records]) => {
     const sorted = [...records].sort(sortDiaryEntriesByTimeAsc);
-    return { ...buildDiaryDaySummary(date, sorted), entries: sorted, error: [...new Set(sorted.map((entry) => entry.error).filter(Boolean))].join("\n") || undefined };
+    return { ...summarizeDiaryDay(date, sorted), entries: sorted, error: [...new Set(sorted.map((entry) => entry.error).filter(Boolean))].join("\n") || undefined };
   }).sort((a, b) => b.date.localeCompare(a.date));
 }

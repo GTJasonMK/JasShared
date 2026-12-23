@@ -1,4 +1,4 @@
-import type { NoteMetadata, ProjectMetadata, GraphMetadata, RoadmapMetadata } from "./types";
+import type { DiaryEntry, NoteMetadata, ProjectMetadata, GraphMetadata, RoadmapMetadata } from "./types";
 import type { DiaryDaySummary } from "./diary-contract";
 import type { RoadmapProgress } from "./roadmap-content";
 
@@ -7,6 +7,13 @@ export type ProjectListEntry = Pick<ProjectMetadata, "title" | "summary" | "date
 export type GraphListEntry = GraphMetadata & { slug: string; nodeCount: number; edgeCount: number; error?: string };
 export type RoadmapListEntry = RoadmapMetadata & { slug: string; progress: RoadmapProgress; error?: string };
 export type DiaryListEntry = DiaryDaySummary & { error?: string };
+
+export type DocumentListDetails =
+  | ({ kind: "note" } & Pick<NoteListEntry, "display">)
+  | ({ kind: "project" } & Pick<ProjectListEntry, "techStack">)
+  | ({ kind: "graph" } & Pick<GraphListEntry, "nodeCount" | "edgeCount">)
+  | ({ kind: "roadmap" } & Pick<RoadmapListEntry, "status" | "progress">)
+  | ({ kind: "diary" } & Pick<DiaryEntry, "time" | "mood" | "weather" | "location">);
 
 export function getTagOptions(items: ReadonlyArray<{ tags?: readonly string[] }>): string[] {
   return [...new Set(items.flatMap((item) => item.tags ?? []))].sort();

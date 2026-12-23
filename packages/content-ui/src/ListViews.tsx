@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { filterNotesByCategory, getTagOptions, resolveDiaryFilter, UNCATEGORIZED_NOTES, type PublishableDocumentKind, type NoteListEntry, type ProjectListEntry, type GraphListEntry, type RoadmapListEntry, type DiaryListEntry } from "@jas/content-core";
+import { documentKindLabel, filterNotesByCategory, getTagOptions, resolveDiaryFilter, UNCATEGORIZED_NOTES, type ContentSummary, type PublishableDocumentKind, type NoteListEntry, type ProjectListEntry, type GraphListEntry, type RoadmapListEntry, type DiaryListEntry } from "@jas/content-core";
 import { ROADMAP_STATUS_BADGE_CONFIG } from "./roadmap-ui";
 import { ContentLink } from "./ContentLink";
 import { BackToTop } from "./BackToTop";
@@ -21,6 +21,22 @@ function ListLayout({ title, subtitle, children }: { title: string; subtitle: st
 }
 function Empty({ children }: { children: ReactNode }) { return <p className="content-empty text-[var(--color-text-muted)] text-center py-16">{children}</p>; }
 function Tags({ tags = [] }: { tags?: readonly string[] }) { return <div className="flex flex-wrap gap-2">{tags.map((tag) => <span key={tag} className="tag">{tag}</span>)}</div>; }
+
+export function DocumentSummaryCard({ item, onOpen }: { item: ContentSummary; onOpen?: () => void }) {
+  const actionClass = "hover:text-[var(--color-primary)] text-left";
+  return <article className="card-hover rounded-lg p-6">
+    <div className="mb-2 flex flex-wrap items-center gap-3">
+      <span className="text-xs text-[var(--color-text-subtle)]">{documentKindLabel(item.ref.kind)}</span>
+      {item.date && <time className="text-xs text-[var(--color-text-subtle)]">{item.date}</time>}
+      {item.tags?.map((tag) => <span key={tag} className="tag">{tag}</span>)}
+    </div>
+    <h2 className="mb-2 text-lg font-semibold break-words">
+      {onOpen ? <button type="button" onClick={onOpen} className={actionClass}>{item.title}</button> : <ContentLink href={item.href} className={actionClass}>{item.title}</ContentLink>}
+    </h2>
+    {item.summary && <p className="text-sm text-[var(--color-text-muted)]">{item.summary}</p>}
+  </article>;
+}
+
 function Card({ type, slug, onOpen, children, selected }: { type: PublishableDocumentKind; slug: string; onOpen?: () => void; children: ReactNode; selected?: boolean }) {
   const href = useContentHost().contentHref?.(type, slug);
   const className = `card-hover block rounded-lg p-6 text-left w-full ${selected ? "ring-2 ring-[var(--color-primary)]/40" : ""}`;
@@ -44,13 +60,13 @@ export function NotesListView({ items, selectedTag = "", selectedCategory = "", 
   const categoryItems = filterNotesByCategory(items, categories, selectedCategory);
   const unknown = !!selectedCategory && selectedCategory !== UNCATEGORIZED_NOTES && !categories.some(({ id }) => id === selectedCategory);
   const tags = getTagOptions(categoryItems);
-  const selected = tags.includes(selectedTag) ? selectedTag : "";
-  const filtered = selected ? categoryItems.filter((item) => item.tags.includes(selected)) : categoryItems;
+  const choices = selectedTag && !tags.includes(selectedTag) ? [...tags, selectedTag] : tags;
+  const filtered = selectedTag ? categoryItems.filter((item) => item.tags.includes(selectedTag)) : categoryItems;
   return <ListLayout title="学习笔记" subtitle="记录学习过程中的收获与思考">
     <NoteCategoryNavigation categories={categories} selected={selectedCategory} onChange={onCategoryChange} />
     {unknown ? <div className="py-12 text-center"><p role="alert" className="text-[var(--color-text-muted)]">这个分类不存在。</p><button type="button" className="tag mt-4" onClick={() => onCategoryChange("")}>查看全部笔记</button></div> : <>
-    {tags.length > 0 && <div className="mb-8 flex flex-wrap gap-2">{["", ...tags].map((tag) => <button key={tag} type="button" aria-pressed={selected === tag} onClick={() => onTagChange(tag)} className="tag">{tag || "全部"}</button>)}</div>}
-    {filtered.length ? <div className="grid gap-6">{filtered.map((note) => <NoteCard key={note.slug} note={note} selected={note.slug === selectedSlug} onOpen={onOpen ? () => onOpen(note.slug) : undefined} />)}</div> : <Empty>{selected ? `未找到标签 "${selected}" 的文章。` : selectedCategory ? "这个分类下暂无笔记。" : "暂无笔记。"}</Empty>}
+    {choices.length > 0 && <div className="mb-8 flex flex-wrap gap-2">{["", ...choices].map((tag) => <button key={tag} type="button" aria-pressed={selectedTag === tag} onClick={() => onTagChange(tag)} className="tag">{tag || "全部"}</button>)}</div>}
+    {filtered.length ? <div className="grid gap-6">{filtered.map((note) => <NoteCard key={note.slug} note={note} selected={note.slug === selectedSlug} onOpen={onOpen ? () => onOpen(note.slug) : undefined} />)}</div> : <Empty>{selectedTag ? `未找到标签 "${selectedTag}" 的文章。` : selectedCategory ? "这个分类下暂无笔记。" : "暂无笔记。"}</Empty>}
     </>}
   </ListLayout>;
 }

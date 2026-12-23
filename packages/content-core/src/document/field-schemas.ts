@@ -10,7 +10,7 @@ import { isPublishableDocumentKind, isValidDocumentId, isValidDocumentSlug } fro
 
 export const textField = z.string().optional().transform(readFrontmatterString);
 export const textListField = z.array(z.string()).optional().transform(parseStringArray);
-export const dateField = z.string().optional().transform(readContentDate);
+const dateField = z.string().optional().transform(readContentDate);
 export const categoryField = z.string().optional().transform(readNoteCategoryId);
 export const diaryTimeField = z.string().optional().transform(normalizeDiaryTime);
 export const roadmapStatusField = z.enum(["active", "completed", "paused"]).optional().transform(normalizeRoadmapStatus);

@@ -1,4 +1,5 @@
 import type { DisplayOptions, SeriesMetadata } from "./publication";
+import type { DocumentListDetails } from "../list-models";
 
 export const DOCUMENT_SCHEMA = "jas.document" as const;
 export const DOCUMENT_SCHEMA_VERSION = 2 as const;
@@ -71,11 +72,7 @@ export interface DocumentListItem {
   publishedAt?: string;
   category?: string;
   error?: string;
-}
-
-export interface DocumentDetailModel extends DocumentListItem {
-  body: string;
-  model: unknown;
+  details?: DocumentListDetails;
 }
 
 export interface DocumentAddress {

@@ -5,7 +5,7 @@ import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
 import { SITE_TOOL_PROTOCOL, defaultSiteTemplateManifest, removeSiteView, parseSiteConfig, resolveSitePresentation, contentSummary, parseDocumentEnvelope, readPublication, normalizeDocumentMetadata, createDocumentDraft, parseDocumentSource, serializeDocumentSource } from "../packages/content-core/src/index";
-import { atomicWrite, fileVersion, withWorkspaceLock, writeVersioned } from "../packages/site-tools/src/files";
+import { fileVersion, withWorkspaceLock, writeVersioned } from "../packages/site-tools/src/files";
 import { readSite, loadWorkspace, validateWorkspace, PHOTO_FILE, SITE_FILE } from "../packages/site-tools/src/workspace";
 import { migrateWorkspace } from "../packages/site-tools/src/migrate";
 import { finalizeExport, prepareExport } from "../packages/site-tools/src/export";
@@ -25,6 +25,29 @@ function workspace() {
 }
 function write(root: string, relative: string, text: string) { fs.mkdirSync(path.dirname(path.join(root, relative)), { recursive: true }); fs.writeFileSync(path.join(root, relative), text); }
 function git(root: string, ...args: string[]) { return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim(); }
+
+test("站点读取返回与内容同一批字节的版本，外部改动会阻止保存", ({ mock }) => {
+  const root = workspace();
+  const file = path.join(root, SITE_FILE);
+  const baseline = fileVersion(file);
+  const replacement = JSON.stringify({ ...site(), name: "外部修改" });
+  const read = fs.readFileSync;
+  const intercept = mock.method(fs, "readFileSync", (...args: Parameters<typeof read>) => {
+    const bytes = read(...args);
+    if (args[0] === file) {
+      intercept.mock.restore();
+      fs.writeFileSync(file, replacement);
+    }
+    return bytes;
+  });
+  try {
+    const loaded = loadWorkspace(root);
+    assert.equal(loaded.site.name, site().name);
+    assert.equal(loaded.siteVersion, baseline);
+    assert.throws(() => writeVersioned(file, loaded.site, loaded.siteVersion), /磁盘内容已变化/);
+    assert.equal(read(file, "utf8"), replacement);
+  } finally { fs.rmSync(root, { recursive: true }); }
+});
 
 test("展示页关闭与导航显示独立，导航按当前文档与展示页地址解析", () => {
   const config = site();
@@ -76,7 +99,7 @@ test("workspace documents preserve nested paths for every publishable content ty
     assert.ok(paths.includes("content/projects/tools/editor.md"));
     assert.ok(paths.includes("content/graphs/systems/runtime.md"));
     assert.ok(paths.includes("content/roadmaps/release/v1.md"));
-    assert.equal(data.documents["content/notes/fundamentals/http.md"], "published");
+    assert.equal(data.content.find(({ path }) => path === "content/notes/fundamentals/http.md")?.publication, "published");
   } finally { fs.rmSync(root, { recursive: true }); }
 });
 
@@ -130,6 +153,9 @@ test("home migration backs up recovery records, rebases matching versions and is
     assert.equal(restored[key].site.name, "Unsaved name");
     assert.equal(restored[key].siteVersion, fileVersion(path.join(root, "content/site.json")));
     assert.equal(restored[key].photoVersion, record.photoVersion);
+    assert.deepEqual(restored[key].friends, []);
+    assert.equal(restored[key].friendsVersion, "");
+    assert.equal(restored[key].templateManifest.version, 2);
     assert.deepEqual(restored.unrelated, records.unrelated);
     assert.deepEqual((await migrateWorkspace(root, backup, { editorStateDirectory: state })).files, []);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(backup, "site-views-migration.json"), "utf8")).changed, ["content/site.json", "editor-drafts.json"]);
@@ -265,6 +291,10 @@ test("photo deletion protects references and resumes committed cleanup without d
     await assert.rejects(savePhotos(root, [], version), /引用/);
     assert.equal(loadWorkspace(root).photos.length, 1);
     fs.unlinkSync(path.join(root, "content/notes/ref.md"));
+    write(root, SITE_FILE, JSON.stringify({ ...site(), background: { desktop: src, alt: "背景照片" } }));
+    await assert.rejects(savePhotos(root, [], version), /content\/site\.json/);
+    assert.equal(fs.readFileSync(path.join(root, "public" + src), "utf8"), "synthetic image");
+    write(root, SITE_FILE, JSON.stringify(site()));
     const assetVersion = fileVersion(path.join(root, "public" + src));
     write(root, ".run/media-deletions.json", JSON.stringify({ expected: version, entries: [{ src, version: assetVersion }] }));
     write(root, PHOTO_FILE, "[]");
