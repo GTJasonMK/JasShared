@@ -16,8 +16,7 @@ export function SectionTitle({ children, subtitle, level = 2 }: { children: Reac
   return <div className="content-section-heading mb-10"><Heading className="text-3xl font-semibold tracking-tight">{children}</Heading>{subtitle && <p className="text-sm text-[var(--color-text-muted)] mt-3">{subtitle}</p>}</div>;
 }
 function ListLayout({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
-  const host = useContentHost();
-  const configured = host.section ? host.sections?.[host.section] : undefined;
+  const configured = useContentHost().listHeading;
   return <div className="jas-content content-list-page max-w-4xl mx-auto px-6 py-12"><SectionTitle level={1} subtitle={configured?.description ?? subtitle}>{configured?.title ?? title}</SectionTitle>{children}<BackToTop /></div>;
 }
 function Empty({ children }: { children: ReactNode }) { return <p className="content-empty text-[var(--color-text-muted)] text-center py-16">{children}</p>; }

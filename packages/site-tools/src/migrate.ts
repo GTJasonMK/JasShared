@@ -1,87 +1,89 @@
 import fs from "node:fs";
 import path from "node:path";
-import { parseSiteConfig, parsePhotos, parseTemplateManifest, refKey, stableDocumentId, type SiteConfig, type TemplateManifest } from "@jas/content-core";
-import { migrateSiteConfig } from "@jas/content-core/site/migration";
+import { assertDocumentIdentities, assertSiteViews, contentSummary, type SiteConfig } from "@jas/content-core";
+import { migrateSiteConfig, migrateTemplateManifest } from "@jas/content-core/site/migration";
 import { fileVersion, withWorkspaceLock, workspaceFile } from "./files";
-import { planDocumentMigrations } from "./document-migrate";
 import { applyMigrationFiles, migrationDigest, type MigrationFile } from "./migration-journal";
-import { FRIENDS_FILE, SITE_FILE, TEMPLATE_MANIFEST_FILE, PHOTO_FILE } from "./workspace";
+import { readPhotos, SITE_FILE, TEMPLATE_MANIFEST_FILE, workspaceDocuments, workspaceRoutePlan } from "./workspace";
+import { publicationState } from "./publish";
 
-const DEFAULT_TEMPLATE_MANIFEST: TemplateManifest = parseTemplateManifest({ version: 1, templates: [
-  { id: "article-list", label: "文章列表", kind: "collection", kinds: ["note", "page"], capabilities: { pagination: true, categoryFilter: true, tagFilter: true, series: true, related: true }, fields: ["title", "summary", "pageSize", "rule", "manualItems"] },
-  { id: "project-list", label: "项目列表", kind: "collection", kinds: ["project"], capabilities: { pagination: true, tagFilter: true }, fields: ["title", "summary", "pageSize", "rule", "manualItems"] },
-  { id: "friends-grid", label: "友链网格", kind: "collection", kinds: ["page"], capabilities: { pagination: false }, fields: ["title", "summary"] },
-  { id: "article-detail", label: "文章详情", kind: "detail", kinds: ["note", "page"], capabilities: { series: true, related: true }, fields: ["display"] },
-  { id: "page-standard", label: "独立页面", kind: "page", kinds: ["page"], capabilities: { pagination: false }, fields: ["display"] },
-] });
+const journal = "site-views-migration.json";
+const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
+const read = (file: string) => fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+interface MigrationOptions { editorStateDirectory?: string; check?: boolean }
 
-function migrateTemplateManifest(value: unknown): TemplateManifest {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return parseTemplateManifest(value);
-  const raw = value as Record<string, unknown>;
-  const templates = Array.isArray(raw.templates) ? raw.templates.map((value) => {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
-    const template = { ...(value as Record<string, unknown>) };
-    if (template.kinds === undefined && Array.isArray(template.contentTypes)) template.kinds = template.contentTypes;
-    delete template.contentTypes;
-    if (Array.isArray(template.fields)) template.fields = [...new Set(template.fields.map((key) => key === "name" ? "title" : key === "description" || key === "excerpt" ? "summary" : key))];
-    return template;
-  }) : raw.templates;
-  return parseTemplateManifest({ ...raw, templates });
-}
-
-export async function migrateWorkspace(root: string, backupDirectory: string, site?: SiteConfig, options: { editorStateDirectory?: string } = {}): Promise<string[]> {
-  return withWorkspaceLock(root, () => {
-    const canonicalRoot = fs.realpathSync(root);
-    const { files, documents, resolveRef } = planDocumentMigrations(root);
-    const previousFriend = documents.find((document) => document.kind === "page" && document.slug === "friends")?.id ?? stableDocumentId("page", "friends");
-    const resolveSiteRef: typeof resolveRef = (kind, slug) => kind === "page" && slug === "friends" ? { kind, id: previousFriend } : resolveRef(kind, slug);
-    const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
-    const plan = (relative: string, next: string, before: string | null, destination = workspaceFile(root, relative, true)) => files.push({ relative, destination, before: before === null ? null : migrationDigest(before), next });
-    const read = (file: string) => fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
-    const sitePath = workspaceFile(root, SITE_FILE, true);
-    const backupSite = path.join(backupDirectory, SITE_FILE);
-    const previousVersion = fs.existsSync(backupSite) ? fileVersion(backupSite) : fs.existsSync(sitePath) ? fileVersion(sitePath) : undefined;
-    const siteRaw = read(sitePath);
-    let config = siteRaw !== null ? migrateSiteConfig(JSON.parse(siteRaw), { resolveRef: resolveSiteRef }) : parseSiteConfig(site);
-    if (config.navigation.some((item) => item.target === `document:${previousFriend}`) && !(config.collections ?? []).some((collection) => collection.id === "friends")) {
-      config = parseSiteConfig({ ...config, collections: [...(config.collections ?? []), { id: "friends", slug: "friends", title: "友链", description: "常去的博客与站点。", enabled: true, templateId: "friends-grid", pageSize: 24, manualItems: [] }], navigation: config.navigation.map((item) => item.target === `document:${previousFriend}` ? { ...item, target: "collection:friends" } : item) });
+export async function migrateWorkspace(root: string, backupDirectory: string, options: MigrationOptions = {}) {
+  const canonicalRoot = fs.realpathSync(root);
+  const inspect = () => {
+    const sourceFiles = workspaceDocuments(root);
+    assertDocumentIdentities(sourceFiles.map(({ envelope }) => envelope));
+    for (const { relative, envelope } of sourceFiles) {
+      if (envelope.issues.some(({ level }) => level === "blocking")) throw new Error(`${relative} 需要先完成元文档迁移。`);
     }
-    const ids = new Set(documents.map((document) => document.id));
-    const refs = new Set(documents.map((document) => refKey(document)));
-    for (const item of config.navigation) if (item.target.startsWith("document:") && !ids.has(item.target.slice(9))) throw new Error(`迁移导航引用不存在：${item.target}`);
-    for (const collection of config.collections ?? []) for (const item of collection.manualItems) if (!refs.has(refKey(item.ref))) throw new Error(`迁移栏目引用不存在：${refKey(item.ref)}`);
-    const photoPath = workspaceFile(root, PHOTO_FILE, true);
-    const photoRaw = read(photoPath);
-    const old: Array<Record<string, unknown>> = photoRaw === null ? [] : JSON.parse(photoRaw);
-    plan(PHOTO_FILE, json(parsePhotos(old.map((photo) => ({ ...photo, publication: photo.publication ?? "published" })))), photoRaw);
-    const templatePath = workspaceFile(root, TEMPLATE_MANIFEST_FILE, true);
-    const templateRaw = read(templatePath);
-    plan(TEMPLATE_MANIFEST_FILE, json(templateRaw === null ? DEFAULT_TEMPLATE_MANIFEST : migrateTemplateManifest(JSON.parse(templateRaw))), templateRaw);
-    const friendsPath = workspaceFile(root, FRIENDS_FILE, true);
-    const friendsRaw = read(friendsPath);
-    plan(FRIENDS_FILE, friendsRaw ?? "[]\n", friendsRaw);
-    const siteNext = json(config);
-    plan(SITE_FILE, siteNext, siteRaw);
+    const documents = sourceFiles.map(({ envelope }) => contentSummary(envelope));
+    const plans: MigrationFile[] = [];
+    const resuming = fs.existsSync(path.join(backupDirectory, journal));
+    const planned = (name: string, destination: string, convert: (raw: string | null) => string) => {
+      const current = read(destination);
+      const original = resuming ? read(path.join(backupDirectory, name)) ?? current : current;
+      const next = convert(original);
+      plans.push({ relative: name, destination, before: current === null ? null : migrationDigest(current), next });
+      return { original, next };
+    };
+
+    let site!: SiteConfig;
+    const siteDestination = workspaceFile(root, SITE_FILE);
+    const siteFile = planned(SITE_FILE, siteDestination, (raw) => {
+      if (raw === null) throw new Error("找不到站点配置。");
+      const value: unknown = JSON.parse(raw);
+      site = migrateSiteConfig(value, { documents });
+      return "siteSchemaVersion" in (value as SiteConfig) && JSON.stringify(site) === JSON.stringify(value) ? raw : json(site);
+    });
+    let manifest!: ReturnType<typeof migrateTemplateManifest>;
+    planned(TEMPLATE_MANIFEST_FILE, workspaceFile(root, TEMPLATE_MANIFEST_FILE, true), (raw) => {
+      const value: unknown = raw === null ? undefined : JSON.parse(raw);
+      manifest = migrateTemplateManifest(value);
+      return raw !== null && JSON.stringify(manifest) === JSON.stringify(value) ? raw : json(manifest);
+    });
+    const { presentation, canonical } = workspaceRoutePlan(root, site, manifest, documents, readPhotos(root));
+
     if (options.editorStateDirectory) {
-      const file = path.join(options.editorStateDirectory, "editor-drafts.json");
-      if (fs.existsSync(file)) {
-        const raw = fs.readFileSync(file, "utf8");
+      const state = publicationState(root, options.editorStateDirectory);
+      const needsMigration = plans.some((file) => file.before !== migrationDigest(file.next));
+      if (needsMigration && state && !["idle", "complete"].includes(state.phase)) throw new Error(`上次发布处于 ${state.phase}，请先核对原提交与部署结果。`);
+      const draftPath = path.join(options.editorStateDirectory, "editor-drafts.json");
+      if (fs.existsSync(draftPath)) planned("editor-drafts.json", draftPath, (raw) => {
+        if (raw === null) throw new Error("草稿文件在迁移期间消失。");
         const records: unknown = JSON.parse(raw);
         if (!records || typeof records !== "object" || Array.isArray(records)) throw new Error("编辑器恢复记录格式无效，原始文件已保留。");
-        let updated = false;
+        const previousVersion = migrationDigest(siteFile.original!);
         for (const [key, value] of Object.entries(records)) {
           if (key !== `site:${canonicalRoot}` && !key.startsWith(`site-backup:${canonicalRoot}:`)) continue;
           if (!value || typeof value !== "object" || Array.isArray(value) || !("site" in value)) throw new Error("站点恢复草稿格式无效，原始文件已保留。");
-          const draft = value as Record<string, unknown>;
-          const next: Record<string, unknown> = { ...draft, site: migrateSiteConfig(draft.site, { draft: true, resolveRef: resolveSiteRef }), ...(draft.templateManifest === undefined ? {} : { templateManifest: migrateTemplateManifest(draft.templateManifest) }) };
-          if (key === `site:${canonicalRoot}` && draft.siteVersion === previousVersion) next.siteVersion = migrationDigest(siteNext);
-          if (JSON.stringify(next) === JSON.stringify(draft)) continue;
-          Object.assign(records, { [key]: next });
-          updated = true;
+          const row = value as Record<string, unknown>;
+          const draftSite = migrateSiteConfig(row.site, { draft: true, documents });
+          const draftManifest = row.templateManifest == null ? manifest : migrateTemplateManifest(row.templateManifest);
+          assertSiteViews(draftSite, draftManifest, documents);
+          const sameBase = key === `site:${canonicalRoot}` && row.siteVersion === previousVersion;
+          const { templateManifest: previousManifest, ...previousDraft } = row;
+          Object.assign(records, { [key]: { ...previousDraft, site: draftSite, ...(previousManifest == null ? {} : { templateManifest: draftManifest }), ...(sameBase ? { siteVersion: migrationDigest(siteFile.next) } : {}) } });
         }
-        plan("editor-drafts.json", updated ? json(records) : raw, raw, file);
-      }
+        return JSON.stringify(records) === JSON.stringify(JSON.parse(raw)) ? raw : json(records);
+      });
     }
-    return applyMigrationFiles(root, backupDirectory, files);
+    const report = {
+      files: plans.filter((file) => file.before !== migrationDigest(file.next)).map(({ relative }) => relative),
+      routes: [...canonical].sort(),
+      views: presentation.views.map(({ path }) => path),
+      navigation: presentation.navigation.map(({ href, label }) => ({ href, label })),
+      documents: documents.filter(({ ref }) => presentation.publicIds.has(ref.id)).map(({ ref, href, publishedAt }) => ({ id: ref.id, href, publishedAt })),
+    };
+    return { plans, report };
+  };
+  if (options.check) return inspect().report;
+  return withWorkspaceLock(root, () => {
+    const { plans, report } = inspect();
+    const files = applyMigrationFiles(root, backupDirectory, plans, journal);
+    return { ...report, files };
   });
 }

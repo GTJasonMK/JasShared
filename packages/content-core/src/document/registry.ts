@@ -12,7 +12,7 @@ export function getDocumentKindDefinitions(): DocumentKindDefinition[] {
   return DOCUMENT_KIND_IDS.map((kind) => builtinDocumentKinds[kind]);
 }
 
-export function getPublishableDocumentKinds(): DocumentKindDefinition[] {
+export function getPublishableDocumentKinds(): (DocumentKindDefinition & { id: PublishableDocumentKind })[] {
   return getDocumentKindDefinitions().filter((definition): definition is DocumentKindDefinition & { id: PublishableDocumentKind } => definition.capabilities.publishable);
 }
 

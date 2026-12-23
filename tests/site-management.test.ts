@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
-import { SECTION_IDS, configuredSections, removeSiteSection, parseSiteConfig, visibleNavigation, stableDocumentId, readPublication, normalizeDocumentMetadata, createDocumentDraft, parseDocumentSource, serializeDocumentSource, type SiteConfig } from "../packages/content-core/src/index";
+import { SITE_TOOL_PROTOCOL, defaultSiteTemplateManifest, removeSiteView, parseSiteConfig, resolveSitePresentation, contentSummary, parseDocumentEnvelope, readPublication, normalizeDocumentMetadata, createDocumentDraft, parseDocumentSource, serializeDocumentSource } from "../packages/content-core/src/index";
 import { atomicWrite, fileVersion, withWorkspaceLock, writeVersioned } from "../packages/site-tools/src/files";
 import { readSite, loadWorkspace, validateWorkspace, PHOTO_FILE, SITE_FILE } from "../packages/site-tools/src/workspace";
 import { migrateWorkspace } from "../packages/site-tools/src/migrate";
@@ -13,43 +13,53 @@ import { savePhotos, recoverMediaCleanup } from "../packages/site-tools/src/medi
 import { inspectPublication, publishWorkspace, publicationState } from "../packages/site-tools/src/publish";
 import { runCommand, type CommandRunner } from "../packages/site-tools/src/process";
 import { migrateSiteConfig } from "../packages/content-core/src/site/migration";
+import { fixtureSite as site, legacySite } from './site-fixture';
 
-function site(): SiteConfig {
-  return { name: "Synthetic site", description: "Synthetic description", footer: "Synthetic author", home: { motto: "Synthetic", description: "" }, sections: Object.fromEntries(SECTION_IDS.map((id) => [id, { title: id, description: "", enabled: true }])) as SiteConfig["sections"], navigation: [{ target: "home", label: "Home", visible: true }, { target: "notes", label: "Notes", visible: true }], noteCategories: [], comments: { enabled: false, repo: "", repoId: "", category: "", categoryId: "" } };
-}
 function workspace() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "jas-site-"));
   for (const dir of ["content/photography", "content/pages", "content/notes", "public/media", "public/photography", ".run"]) fs.mkdirSync(path.join(root, dir), { recursive: true });
   fs.writeFileSync(path.join(root, "content/site.json"), JSON.stringify(site(), null, 2) + "\n");
   fs.writeFileSync(path.join(root, PHOTO_FILE), "[]\n");
+  fs.writeFileSync(path.join(root, "content/template-manifest.json"), JSON.stringify(defaultSiteTemplateManifest()));
   return root;
 }
 function write(root: string, relative: string, text: string) { fs.mkdirSync(path.dirname(path.join(root, relative)), { recursive: true }); fs.writeFileSync(path.join(root, relative), text); }
 function git(root: string, ...args: string[]) { return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim(); }
 
-test("site configuration separates navigation visibility from public routes and rejects bad targets", () => {
+test("展示页关闭与导航显示独立，导航按当前文档与展示页地址解析", () => {
   const config = site();
-  const aboutId = stableDocumentId("page", "about");
-  config.navigation.push({ target: `document:${aboutId}`, label: "About", visible: true });
-  assert.equal(visibleNavigation(config, [{ id: aboutId, kind: "page", slug: "about", publication: "published" }]).length, 3);
-  assert.deepEqual(visibleNavigation(config, [{ id: aboutId, kind: "page", slug: "about", publication: "published" }])[2], { target: `document:${aboutId}`, href: "/pages/about", label: "About" });
-  config.sections.notes.enabled = false;
-  assert.deepEqual(visibleNavigation(config, []).map((item) => item.href), ["/"]);
-  for (const candidate of [{ ...site(), name: "" }, { ...site(), extra: true }, { ...site(), navigation: [...site().navigation, site().navigation[0]] }, { ...site(), navigation: [{ target: "document:bad", label: "bad", visible: true }] }, { ...site(), sections: { ...site().sections, home: { title: "Home", description: "", enabled: false } } }]) assert.throws(() => parseSiteConfig(candidate));
+  const ref = { kind: "page" as const, id: "doc_about" };
+  const manifest = defaultSiteTemplateManifest();
+  const documents = [contentSummary(parseDocumentEnvelope({ kind: "page", slug: "about", storagePath: "content/pages/about.md", raw: "---\ndocument: jas.document\nschemaVersion: 2\nkind: page\nid: doc_about\nslug: about\npublication: published\ntitle: About\n---\n" }))];
+  config.navigation.push({ target: { type: "document", ref }, label: "About", visible: true });
+  assert.deepEqual(resolveSitePresentation(config, manifest, documents).navigation.map(({ href }) => href), ["/", "/notes", "/pages/about"]);
+  config.views.find(({ id }) => id === "notes")!.path = "/collections/notes-2026";
+  assert.equal(resolveSitePresentation(config, manifest, documents).navigation[1].href, "/collections/notes-2026");
+  config.views.find(({ id }) => id === "notes")!.enabled = false;
+  assert.deepEqual(resolveSitePresentation(config, manifest, documents).navigation.map(({ href }) => href), ["/", "/pages/about"]);
+  assert.throws(() => parseSiteConfig({ ...config, navigation: [...config.navigation, config.navigation[0]] }), /重复/);
+  assert.throws(() => parseSiteConfig({ ...config, siteSchemaVersion: 1 }), /site:migrate/);
 });
 
-test("站点迁移把旧栏目字段和页面导航改成统一 kind 与文档 ID", () => {
+test("站点迁移转换旧页面引用和栏目规则，保留导航属性", () => {
+  const about = { kind: "page" as const, id: "doc_about" };
+  const intro = { kind: "note" as const, id: "doc_intro" };
   const previous = {
-    ...site(),
-    navigation: [{ target: "page:about", label: "About", visible: true }],
-    sections: { ...site().sections, notes: { title: "Notes", description: "", enabled: true, templateId: "article-detail" } },
-    collections: [{ id: "learn", slug: "learn", title: "学习", description: "", enabled: true, templateId: "article-list", pageSize: 12, rule: { contentTypes: ["note"] }, manualItems: [{ ref: { type: "note", slug: "intro" }, pinned: false, order: 0 }] }],
+    ...legacySite(),
+    navigation: [{ target: "page:about", label: "About", visible: false }],
+    collections: [{ id: "learn", slug: "learn-now", title: "学习", description: "", enabled: true, templateId: "article-list", pageSize: 12, rule: { contentTypes: ["note"] }, manualItems: [{ ref: { type: "note", slug: "intro" }, pinned: false, order: 0 }] }],
   };
-  const migrated = migrateSiteConfig(previous);
-  assert.equal(migrated.navigation[0].target, `document:${stableDocumentId("page", "about")}`);
-  assert.equal(migrated.sections.notes?.presentationTemplateId, "article-detail");
-  assert.deepEqual(migrated.collections?.[0].rule, { kinds: ["note"] });
-  assert.deepEqual(migrated.collections?.[0].manualItems[0].ref, { kind: "note", id: stableDocumentId("note", "intro") });
+  const documents = [
+    { ref: about, path: "content/pages/about.md", slug: "about", href: "/pages/about", title: "About", summary: "", publication: "published" as const },
+    { ref: intro, path: "content/notes/intro.md", slug: "intro", href: "/notes/intro", title: "Intro", summary: "", publication: "published" as const },
+  ];
+  const migrated = migrateSiteConfig(previous, { documents });
+  assert.deepEqual(migrated.navigation[0], { target: { type: "document", ref: about }, label: "About", visible: false });
+  const view = migrated.views.find(({ id }) => id === "collection-learn");
+  assert.equal(view?.path, "/collections/learn-now");
+  assert.deepEqual(view?.rule, { kinds: ["note"] });
+  assert.deepEqual(view?.manualItems?.[0].ref, intro);
+  assert.throws(() => migrateSiteConfig(previous), /不存在/);
 });
 
 test("workspace documents preserve nested paths for every publishable content type", () => {
@@ -70,29 +80,28 @@ test("workspace documents preserve nested paths for every publishable content ty
   } finally { fs.rmSync(root, { recursive: true }); }
 });
 
-test("解析和迁移保留已移除页面，不自动补回预设栏目", () => {
-  const { timeline: _timeline, ...sections } = site().sections;
-  const previous = { ...site(), sections };
-  assert.equal(parseSiteConfig(previous).sections.timeline, undefined);
-  assert.equal(migrateSiteConfig(previous).sections.timeline, undefined);
-  assert.deepEqual(migrateSiteConfig(previous).navigation, previous.navigation);
+test("解析和迁移保持已移除的以前页面，支持从模板显式恢复", () => {
+  const previous = legacySite();
+  delete previous.sections.diary;
+  const migrated = migrateSiteConfig(previous);
+  assert.equal(migrated.views.some(({ path }) => path === "/diary"), false);
+  const diary = { id: "restored-diary", path: "/diary", templateId: "diary", title: "日志", description: "", enabled: true };
+  assert.deepEqual(parseSiteConfig({ ...migrated, views: [...migrated.views, diary] }).views.at(-1), diary);
 });
 
-test("移除页面同时移除导航，保存与重新加载不恢复页面", () => {
+test("移除展示页同时移除导航，保存与重新加载不恢复页面", () => {
   const original = site();
-  original.navigation.push({ target: "diary", label: "日志", visible: true });
-  const removed = parseSiteConfig(JSON.parse(JSON.stringify(removeSiteSection(original, "diary"))));
-  assert.equal(removed.sections.diary, undefined);
-  assert.equal(configuredSections(removed).some(([id]) => id === "diary"), false);
-  assert.equal(removed.navigation.some((item) => item.target === "diary"), false);
-  assert.equal(visibleNavigation(removed, []).some((item) => item.target === "diary"), false);
-  assert.ok(original.sections.diary);
-  assert.throws(() => removeSiteSection(original, "home"), /首页/);
+  original.navigation.push({ target: { type: "view", id: "diary" }, label: "日志", visible: true });
+  const removed = parseSiteConfig(JSON.parse(JSON.stringify(removeSiteView(original, "diary"))));
+  assert.equal(removed.views.some(({ path }) => path === "/diary"), false);
+  assert.equal(removed.navigation.some(({ target }) => target.type === "view" && target.id === "diary"), false);
+  assert.ok(original.views.some(({ path }) => path === "/diary"));
+  assert.throws(() => removeSiteView(original, "home"), /首页/);
   assert.throws(() => parseSiteConfig({ ...removed, navigation: original.navigation }), /不存在的页面/);
 });
 
 test("home upgrade is explicit, rejects unknown fields and preserves unfinished draft text", () => {
-  const previous = { ...site(), home: { heading: "A，", accent: "B", description: "Retained", notesDescription: "Old notes", projectsDescription: "Old projects" } };
+  const previous = { ...legacySite(), home: { heading: "A，", accent: "B", description: "Retained", notesDescription: "Old notes", projectsDescription: "Old projects" } };
   assert.throws(() => parseSiteConfig(previous));
   assert.deepEqual(migrateSiteConfig(previous).home, { motto: "A，B", description: "Retained" });
   assert.deepEqual(migrateSiteConfig(site()), site());
@@ -105,14 +114,14 @@ test("home migration backs up recovery records, rebases matching versions and is
   const backup = fs.mkdtempSync(path.join(os.tmpdir(), "jas-home-backup-"));
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "jas-home-state-"));
   try {
-    const previous = { ...site(), home: { heading: "Retained", accent: " motto", description: "Retained introduction", notesDescription: "Notes", projectsDescription: "Projects" } };
+    const previous = { ...legacySite(), home: { heading: "Retained", accent: " motto", description: "Retained introduction", notesDescription: "Notes", projectsDescription: "Projects" } };
     const original = JSON.stringify(previous, null, 2) + "\n";
     write(root, "content/site.json", original);
     const key = `site:${fs.realpathSync(root)}`;
     const record = { site: { ...previous, name: "Unsaved name", home: { ...previous.home, heading: "Unsaved" } }, photos: [], siteVersion: fileVersion(path.join(root, "content/site.json")), photoVersion: "retained-photo-version" };
     const records = { [key]: record, unrelated: { content: "retained" } };
     fs.writeFileSync(path.join(state, "editor-drafts.json"), JSON.stringify(records));
-    await migrateWorkspace(root, backup, undefined, { editorStateDirectory: state });
+    await migrateWorkspace(root, backup, { editorStateDirectory: state });
     assert.equal(fs.readFileSync(path.join(backup, "content/site.json"), "utf8"), original);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(backup, "editor-drafts.json"), "utf8")), records);
     assert.equal(readSite(root).home.motto, "Retained motto");
@@ -122,13 +131,12 @@ test("home migration backs up recovery records, rebases matching versions and is
     assert.equal(restored[key].siteVersion, fileVersion(path.join(root, "content/site.json")));
     assert.equal(restored[key].photoVersion, record.photoVersion);
     assert.deepEqual(restored.unrelated, records.unrelated);
-    assert.deepEqual(await migrateWorkspace(root, backup, undefined, { editorStateDirectory: state }), []);
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(backup, "migration.json"), "utf8")).changed, ["content/template-manifest.json", "content/friends.json", "content/site.json", "editor-drafts.json"]);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(root, "content/template-manifest.json"), "utf8")).version, 1);
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, "content/friends.json"), "utf8")), []);
+    assert.deepEqual((await migrateWorkspace(root, backup, { editorStateDirectory: state })).files, []);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(backup, "site-views-migration.json"), "utf8")).changed, ["content/site.json", "editor-drafts.json"]);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(root, "content/template-manifest.json"), "utf8")).version, 2);
     restored[key].siteVersion = "stale-before-upgrade";
     fs.writeFileSync(path.join(state, "editor-drafts.json"), JSON.stringify(restored));
-    await migrateWorkspace(root, backup, undefined, { editorStateDirectory: state });
+    await assert.rejects(migrateWorkspace(root, backup, { editorStateDirectory: state }), /输入已变化/);
     assert.equal(JSON.parse(fs.readFileSync(path.join(state, "editor-drafts.json"), "utf8"))[key].siteVersion, "stale-before-upgrade");
   } finally { for (const directory of [root, backup, state]) fs.rmSync(directory, { recursive: true }); }
 });
@@ -160,18 +168,21 @@ test("publication is explicit and independent of roadmap status; draft creation 
   assert.equal(parseDocumentSource(saved, "page").metadata.display?.cover, undefined);
 });
 
-test("migration preserves creative content, backs up original bytes and is repeatable", async () => {
+test("展示页迁移预检只读，正文原字节与公开地址保持一致", async () => {
   const root = workspace(); const backup = fs.mkdtempSync(path.join(os.tmpdir(), "jas-site-backup-"));
   try {
-    const original = '\uFEFF---\r\n# keep\r\ntitle: Synthetic\r\ncustom: { keep: true }\r\n---\r\nRetained body\r\n';
+    const original = '\uFEFF---\r\ndocument: jas.document\r\nschemaVersion: 2\r\nkind: note\r\nid: doc_retained\r\nslug: retained\r\n# keep\r\ntitle: Synthetic\r\npublication: published\r\npublishedAt: 2026-12-21\r\ncustom: { keep: true }\r\n---\r\nRetained body\r\n';
     write(root, "content/notes/retained.md", original);
-    const changed = await migrateWorkspace(root, backup, site());
-    assert.deepEqual(changed, ["content/notes/retained.md", "content/template-manifest.json", "content/friends.json"]);
-    assert.equal(fs.readFileSync(path.join(backup, "content/notes/retained.md"), "utf8"), original);
-    const current = fs.readFileSync(path.join(root, "content/notes/retained.md"), "utf8");
-    assert.ok(current.includes('# keep\r\n'));
-    assert.ok(current.endsWith('Retained body\r\n'));
-    assert.deepEqual(await migrateWorkspace(root, backup, site()), []);
+    const oldSite = JSON.stringify(legacySite());
+    write(root, SITE_FILE, oldSite);
+    const check = await migrateWorkspace(root, backup, { check: true });
+    assert.deepEqual(check.documents, [{ id: "doc_retained", href: "/notes/retained", publishedAt: "2026-12-21" }]);
+    assert.deepEqual(fs.readdirSync(backup), []);
+    assert.equal(fs.readFileSync(path.join(root, SITE_FILE), "utf8"), oldSite);
+    assert.deepEqual((await migrateWorkspace(root, backup)).files, [SITE_FILE]);
+    assert.equal(fs.readFileSync(path.join(backup, SITE_FILE), "utf8"), oldSite);
+    assert.equal(fs.readFileSync(path.join(root, "content/notes/retained.md"), "utf8"), original);
+    assert.deepEqual((await migrateWorkspace(root, backup)).files, []);
     validateWorkspace(root);
   } finally { fs.rmSync(root, { recursive: true }); fs.rmSync(backup, { recursive: true }); }
 });
@@ -193,13 +204,13 @@ test("versioned saves reject external changes and workspace locks reject competi
 test("exports remove disabled routes and unused copied assets without deleting route payloads", () => {
   const root = workspace(); const previous = process.env.GITHUB_SHA;
   try {
-    const config = site(); config.sections.notes.enabled = false;
-    delete config.sections.diary;
+    const config = site(); config.views.find(({ id }) => id === "notes")!.enabled = false;
+    config.views = config.views.filter(({ path }) => path !== "/diary");
     write(root, "content/site.json", JSON.stringify(config));
     prepareExport(root);
     write(root, "out/index.html", '<img src="/nested/media/public.webp"><img src="/photography/visible/full.webp">');
-    write(root, "out/notes.html", "stale content"); write(root, "out/notes/old.html", "stale detail");
-    write(root, "out/diary.html", "removed page"); write(root, "out/diary/old.html", "removed detail");
+    write(root, "out/notes.html", "stale content"); write(root, "out/notes/__empty_static_params__.html", "internal placeholder");
+    write(root, "out/diary.html", "removed page"); write(root, "out/diary/__empty_static_params__.txt", "internal placeholder");
     write(root, "public/media/public.webp", "public"); write(root, "public/media/draft.webp", "draft");
     write(root, "public/photography/visible/full.webp", "visible"); write(root, "public/photography/draft/full.webp", "draft");
     write(root, "out/media/public.webp", "public"); write(root, "out/media/draft.webp", "draft");
@@ -209,9 +220,9 @@ test("exports remove disabled routes and unused copied assets without deleting r
     process.env.GITHUB_SHA = "a".repeat(40);
     finalizeExport(root);
     assert.equal(fs.existsSync(path.join(root, "out/notes.html")), false);
-    assert.equal(fs.existsSync(path.join(root, "out/notes")), false);
+    assert.equal(fs.existsSync(path.join(root, "out/notes/__empty_static_params__.html")), false);
     assert.equal(fs.existsSync(path.join(root, "out/diary.html")), false);
-    assert.equal(fs.existsSync(path.join(root, "out/diary")), false);
+    assert.equal(fs.existsSync(path.join(root, "out/diary/__empty_static_params__.txt")), false);
     assert.equal(fs.existsSync(path.join(root, "out/media/public.webp")), true);
     assert.equal(fs.existsSync(path.join(root, "out/media/draft.webp")), false);
     assert.equal(fs.readFileSync(path.join(root, "out/photography/visible/full.webp"), "utf8"), "visible");
@@ -226,10 +237,9 @@ test("exports remove disabled routes and unused copied assets without deleting r
 test("仅通过栏目公开的文档保留详情，并导出旧地址重定向", () => {
   const root = workspace(); const previous = process.env.GITHUB_SHA;
   try {
-    const config = site(); config.sections.notes.enabled = false;
-    config.collections = [{ id: "selected", slug: "selected", title: "Selected", description: "", enabled: true, templateId: "article", pageSize: 12, manualItems: [{ ref: { id: "doc_selected", kind: "note" }, pinned: false, order: 0 }] }];
+    const config = site(); config.views.find(({ id }) => id === "notes")!.enabled = false;
+    config.views.push({ id: "selected", path: "/collections/selected", title: "Selected", description: "", enabled: true, templateId: "documents", pageSize: 12, manualItems: [{ ref: { id: "doc_selected", kind: "note" }, pinned: false, order: 0 }] });
     write(root, SITE_FILE, JSON.stringify(config));
-    write(root, "content/template-manifest.json", JSON.stringify({ version: 1, templates: [{ id: "article", label: "Article", kind: "collection", kinds: ["note"], capabilities: {}, fields: ["manualItems"] }] }));
     write(root, "content/notes/physical.md", "---\ndocument: jas.document\nschemaVersion: 2\nkind: note\nid: doc_selected\nslug: new/intro\nrouteAliases: [old/intro]\ntitle: Selected\npublication: published\n---\nBody\n");
     prepareExport(root);
     write(root, "out/notes.html", "disabled list");
@@ -497,7 +507,7 @@ test("笔记分类摘要包含草稿，保存分类前保护文档引用，发�
     const renamed = { ...config, noteCategories: config.noteCategories.map((category) => category.id === "calculus" ? { ...category, name: "微积分" } : category) };
     const saved = JSON.parse(execFileSync(process.execPath, ["--import", loader, cli, "save_site"], { cwd: root, input: JSON.stringify({ ...input, site: renamed }), encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }));
     assert.equal(saved.type, "result");
-    assert.equal(saved.protocol, 3);
+    assert.equal(saved.protocol, SITE_TOOL_PROTOCOL);
     assert.equal(readSite(root).noteCategories[1].name, "微积分");
     assert.equal(fs.readFileSync(path.join(root, "content/notes/example.md"), "utf8"), original);
     write(root, SITE_FILE, JSON.stringify({ ...config, noteCategories: [] }));

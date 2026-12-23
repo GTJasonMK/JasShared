@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useSyncExternalStore, type ComponentType, type ImgHTMLAttributes, type ReactNode } from "react";
 import type { MarkdownLinkProps } from "./MarkdownRenderer";
-import type { PublishableDocumentKind, NoteCategory, SiteConfig } from "@jas/content-core";
+import type { PublishableDocumentKind, NoteCategory } from "@jas/content-core";
 
 export type PreviewLayout = "page" | "pane";
 export interface ContentHost {
@@ -10,8 +10,8 @@ export interface ContentHost {
   theme?: "light" | "dark";
   Image?: ComponentType<ImgHTMLAttributes<HTMLImageElement>>;
   assetUrl?: (src: string) => string;
-  sections?: SiteConfig["sections"];
-  section?: keyof SiteConfig["sections"];
+  listHeading?: { title: string; description: string };
+  documentListTitle?: string;
   commentsEnabled?: boolean;
   noteCategories?: readonly NoteCategory[];
   noteCategoryHref?: (id: string) => string;

@@ -1,4 +1,4 @@
-import { assertDocumentIdentities, isPublishableDocumentKind, migrateDocumentSource, parseDocumentEnvelope, refKey, type DocumentEnvelope, type LegacyDocumentRefResolver } from "@jas/content-core";
+import { assertDocumentIdentities, isPublishableDocumentKind, migrateDocumentSource, parseDocumentEnvelope, documentRefKey, type DocumentEnvelope, type LegacyDocumentRefResolver } from "@jas/content-core";
 import { withWorkspaceLock, workspaceFile } from "./files";
 import { applyMigrationFiles, migrationDigest, type MigrationFile } from "./migration-journal";
 import { workspaceDocuments } from "./workspace";
@@ -35,8 +35,8 @@ export function planDocumentMigrations(root: string): { files: MigrationFile[]; 
     } catch (error) { throw new Error(`${item.relative}：${error instanceof Error ? error.message : String(error)}`); }
   });
   assertDocumentIdentities(documents);
-  const refs = new Set(documents.map((document) => refKey(document)));
-  for (const document of documents) for (const related of document.metadata.related ?? []) if (!refs.has(refKey(related))) throw new Error(`${document.storagePath}：迁移后的 related 目标不存在 ${refKey(related)}`);
+  const refs = new Set(documents.map((document) => documentRefKey(document)));
+  for (const document of documents) for (const related of document.metadata.related ?? []) if (!refs.has(documentRefKey(related))) throw new Error(`${document.storagePath}：迁移后的 related 目标不存在 ${documentRefKey(related)}`);
   return { files, documents, resolveRef };
 }
 

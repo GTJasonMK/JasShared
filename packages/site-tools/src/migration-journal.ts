@@ -19,7 +19,10 @@ export function applyMigrationFiles(root: string, backupDirectory: string, files
   if (fs.existsSync(journalPath)) {
     journal = JSON.parse(fs.readFileSync(journalPath, "utf8")) as Journal;
     if (journal.version !== 2 || journal.root !== rootPath || !Array.isArray(journal.entries)) throw new Error("迁移备份不属于当前工作区或版本不受支持，请使用新的备份目录。");
-    if (journal.complete) return [];
+    if (journal.complete) {
+      for (const entry of journal.entries) if (version(entry.destination) !== entry.after) throw new Error(`完成迁移后输入已变化，请使用新的迁移批次：${entry.relative}`);
+      return [];
+    }
     if (planned.size !== journal.entries.length) throw new Error("迁移期间输入文件集合已变化。");
     for (const entry of journal.entries) {
       const file = planned.get(entry.relative);

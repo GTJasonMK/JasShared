@@ -3,14 +3,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { SECTION_IDS, parseDocumentSource } from "../packages/content-core/src/index";
+import { defaultSiteTemplateManifest, parseDocumentSource } from "../packages/content-core/src/index";
 import { recordFirstPublications } from "../packages/site-tools/src/publication-time";
-import { migrateWorkspace } from "../packages/site-tools/src/migrate";
+import { migrateDocumentFormat } from "../packages/site-tools/src/document-migrate";
+import { fixtureSite } from "./site-fixture";
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "jas-first-publication-"));
   const write = (relative: string, value: string) => { fs.mkdirSync(path.dirname(path.join(root, relative)), { recursive: true }); fs.writeFileSync(path.join(root, relative), value); };
-  const site = { name: "Test", description: "Test", footer: "Test", home: { motto: "Test", description: "" }, noteCategories: [], sections: Object.fromEntries(SECTION_IDS.map((id) => [id, { title: id, description: "", enabled: id !== "graphs" }])), navigation: [], comments: { enabled: false, repo: "", repoId: "", category: "", categoryId: "" } };
+  const site = fixtureSite();
+  site.views.find(({ path }) => path === "/graphs")!.enabled = false;
+  write("content/template-manifest.json", JSON.stringify(defaultSiteTemplateManifest()));
   write("content/site.json", JSON.stringify(site)); write("content/photography/photos.json", "[]");
   return { root, write, read: (relative: string) => fs.readFileSync(path.join(root, relative), "utf8"), cleanup: () => fs.rmSync(root, { recursive: true }) };
 }
@@ -48,12 +51,12 @@ test("历史迁移只用原有日期，不用拍摄日期或文件时间伪造�
     f.write("content/notes/history.md", raw);
     f.write("content/pages/unknown.md", "---\ntitle: Unknown\npublication: published\n---\nRetained body\n");
     f.write("content/notes/draft.md", raw.replace("published", "draft"));
-    await migrateWorkspace(f.root, backup);
+    await migrateDocumentFormat(f.root, backup);
     assert.equal(parseDocumentSource(f.read("content/notes/history.md"), "note").metadata.publishedAt, "2020-02-29");
     assert.equal(parseDocumentSource(f.read("content/pages/unknown.md"), "page").metadata.publishedAt, undefined);
     assert.equal(parseDocumentSource(f.read("content/notes/draft.md"), "note").metadata.publishedAt, undefined);
     assert.equal(fs.readFileSync(path.join(backup, "content/notes/history.md"), "utf8"), raw);
     assert.ok(f.read("content/notes/history.md").endsWith("Retained body\r\n"));
-    assert.deepEqual(await migrateWorkspace(f.root, backup), []);
+    assert.deepEqual(await migrateDocumentFormat(f.root, backup), []);
   } finally { f.cleanup(); fs.rmSync(backup, { recursive: true }); }
 });

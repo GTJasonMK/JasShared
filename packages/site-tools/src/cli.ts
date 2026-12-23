@@ -1,15 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
-import { assertNoteCategoryReferences, parseFriends, parseSiteConfig } from "@jas/content-core";
+import { SITE_TOOL_PROTOCOL, assertNoteCategoryReferences, parseFriends, parseSiteConfig } from "@jas/content-core";
 import { editorStateDirectory, withWorkspaceLock, workspaceFile, writeOptionalVersioned, writeVersioned } from "./files";
-import { checkDocumentDeletion, loadWorkspace, SITE_FILE, FRIENDS_FILE, readTemplateManifest } from "./workspace";
+import { checkDocumentDeletion, loadWorkspace, SITE_FILE, FRIENDS_FILE, readTemplateManifest, workspaceRoutePlan } from "./workspace";
 import { importImage, importPhoto, savePhotos, recoverMediaCleanup } from "./media";
 import { finalizeExport, prepareExport } from "./export";
 import { migrateWorkspace } from "./migrate";
 import { migrateDocumentFormat } from "./document-migrate";
 import { inspectPublication, publicationState, publishWorkspace } from "./publish";
 
-export const TOOL_PROTOCOL = 3;
 const output = (value: unknown) => process.stdout.write(JSON.stringify(value) + "\n");
 
 async function main() {
@@ -18,7 +17,7 @@ async function main() {
   const root = fs.realpathSync(process.cwd());
   if (command === "prepare") { prepareExport(root); return; }
   if (command === "finalize") { finalizeExport(root); return; }
-  if (command === "version") { output({ protocol: TOOL_PROTOCOL, version: JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version }); return; }
+  if (command === "version") { output({ protocol: SITE_TOOL_PROTOCOL, version: JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version }); return; }
   const raw = process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8");
   const input: Record<string, unknown> = raw.trim() ? JSON.parse(raw) : {};
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("命令输入必须为对象。");
@@ -33,9 +32,8 @@ async function main() {
     case "save_site": result = await withWorkspaceLock(root, () => {
       const site = parseSiteConfig(input.site);
       const workspace = loadWorkspace(root);
-      const documentIds = new Set((workspace.content ?? []).map((item) => item.ref.id));
-      for (const item of site.navigation) if (item.target.startsWith("document:") && !documentIds.has(item.target.slice(9))) throw new Error("导航引用了不存在的文档。");
-      assertNoteCategoryReferences(site.noteCategories, (workspace.content ?? []).filter((item) => item.ref.kind === "note").map((item) => ({ path: item.path, category: item.category })));
+      workspaceRoutePlan(root, site, workspace.templateManifest, workspace.content, workspace.photos);
+      assertNoteCategoryReferences(site.noteCategories, workspace.content.filter((item) => item.ref.kind === "note").map((item) => ({ path: item.path, category: item.category })));
       return writeVersioned(workspaceFile(root, SITE_FILE), site, text("expectedVersion"));
     }); break;
     case "save_photos": result = await savePhotos(root, input.photos, text("expectedVersion")); break;
@@ -53,14 +51,14 @@ async function main() {
       if (input.retryFailed !== undefined && typeof input.retryFailed !== "boolean") throw new Error("重试选项无效。");
       result = await publishWorkspace(root, text("stateDirectory"), (state) => output({ type: "progress", state }), { retryFailed: input.retryFailed === true }); break;
     }
-    case "migrate": result = await migrateWorkspace(root, text("backupDirectory"), input.site === undefined ? undefined : parseSiteConfig(input.site), { editorStateDirectory: text("stateDirectory") }); break;
+    case "migrate": result = await migrateWorkspace(root, text("backupDirectory"), { editorStateDirectory: text("stateDirectory"), check: input.check === true }); break;
     case "migrate_documents": result = await migrateDocumentFormat(root, text("backupDirectory")); break;
     case "check_document_delete": {
-      checkDocumentDeletion(root, text("relative"));
+      checkDocumentDeletion(root, text("relative"), input.site === undefined ? undefined : parseSiteConfig(input.site, { draft: true }));
       result = null; break;
     }
     default: throw new Error(`不支持的站点命令：${command}`);
   }
-  output({ type: "result", protocol: TOOL_PROTOCOL, data: result });
+  output({ type: "result", protocol: SITE_TOOL_PROTOCOL, data: result });
 }
 main().catch((error: unknown) => { output({ type: "error", message: error instanceof Error ? error.message : String(error) }); process.exitCode = 1; });

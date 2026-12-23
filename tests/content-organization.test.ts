@@ -1,16 +1,49 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseFriends, parseTemplateManifest, resolveCollectionItems, visibleFriends, type ContentCollection, type CollectionDocument } from "../packages/content-core/src/index";
+import { defaultSiteTemplateManifest, parseFriends, parseSiteConfig, parseTemplateManifest, planSiteRoutes, resolveSitePresentation, visibleFriends, type ContentSummary } from "../packages/content-core/src/index";
+import { fixtureSite } from "./site-fixture";
 
-const documents: CollectionDocument[] = [
-  { id: "note-rule", kind: "note", slug: "rule", title: "规则文章", category: "python", tags: ["基础"] },
-  { id: "note-other", kind: "note", slug: "other", title: "其他文章", category: "go", tags: ["基础", "服务"] },
-  { id: "project-manual", kind: "project", slug: "manual", title: "手动项目", tags: ["基础"] },
-];
+function document(id: string, kind: ContentSummary["ref"]["kind"], slug: string, options: Partial<ContentSummary> = {}): ContentSummary {
+  return { ref: { id, kind }, slug, title: slug, summary: "", path: `content/${kind}/${slug}.md`, href: `/${kind}s/${slug}`, publication: "published", ...options };
+}
 
-test("栏目手动条目先按置顶和顺序排列，规则条目去重后追加", () => {
-  const collection: ContentCollection = { id: "learn", slug: "learn", title: "学习", description: "", enabled: true, templateId: "article-list", pageSize: 12, rule: { tags: ["基础"], tagMode: "any" }, manualItems: [{ ref: { kind: "note", id: "note-other" }, pinned: false, order: 2 }, { ref: { kind: "project", id: "project-manual" }, pinned: true, order: 9 }] };
-  assert.deepEqual(resolveCollectionItems(collection, documents).map((item) => item.slug), ["manual", "other", "rule"]);
+test("展示页手动条目先按置顶和顺序排列，规则条目去重后追加", () => {
+  const rule = document("doc_rule", "note", "rule", { tags: ["基础"] });
+  const other = document("doc_other", "note", "other", { tags: ["基础", "服务"] });
+  const manual = document("doc_manual", "project", "manual", { tags: ["基础"] });
+  const site = fixtureSite();
+  site.views.push({ id: "learn", path: "/collections/learn", title: "学习", description: "", enabled: true, templateId: "documents", rule: { tags: ["基础"], tagMode: "any" }, manualItems: [{ ref: other.ref, pinned: false, order: 2 }, { ref: manual.ref, pinned: true, order: 9 }] });
+  const view = resolveSitePresentation(site, defaultSiteTemplateManifest(), [rule, other, manual]).views.find(({ id }) => id === "learn");
+  assert.deepEqual(view?.items.map((item) => item.slug), ["manual", "other", "rule"]);
+});
+
+test("同一种模板产生不同过滤页面，撤下最后一个入口才收回详情", () => {
+  const site = fixtureSite();
+  site.views.find(({ id }) => id === "notes")!.enabled = false;
+  site.noteCategories = [{ id: "a", name: "A" }, { id: "b", name: "B", parentId: "a" }, { id: "c", name: "C" }];
+  site.views.push(
+    { id: "a", path: "/collections/专题甲", title: "甲", description: "", enabled: true, templateId: "notes", pageSize: 1, routeAliases: ["/collections/old-a"], rule: { categories: ["a"], includeDescendants: true } },
+    { id: "c", path: "/collections/topic-c", title: "丙", description: "", enabled: true, templateId: "notes", rule: { categories: ["c"] } },
+  );
+  const a = document("doc_a", "note", "alpha", { category: "a" });
+  const b = document("doc_b", "note", "beta", { category: "b" });
+  const c = document("doc_c", "note", "gamma", { category: "c" });
+  const draft = document("doc_private", "note", "private", { category: "a", publication: "draft" });
+  const page = document("doc_about", "page", "about");
+  const manifest = defaultSiteTemplateManifest();
+  const documents = [a, b, c, draft, page];
+  const resolved = resolveSitePresentation(site, manifest, documents);
+  assert.deepEqual(resolved.views.find(({ id }) => id === "a")?.items.map(({ ref }) => ref.id), [a.ref.id, b.ref.id]);
+  assert.deepEqual(resolved.views.find(({ id }) => id === "c")?.items.map(({ ref }) => ref.id), [c.ref.id]);
+  assert.equal(resolved.publicIds.has(draft.ref.id), false);
+  assert.equal(resolved.publicIds.has(page.ref.id), true);
+  const routes = planSiteRoutes(site, resolved, documents, 0);
+  assert.equal(routes.redirects.get("/collections/old-a/page/2"), "/collections/专题甲/page/2");
+  site.views.find(({ id }) => id === "a")!.enabled = false;
+  site.navigation.push({ target: { type: "document", ref: b.ref }, label: "保留", visible: true });
+  const remaining = resolveSitePresentation(site, manifest, documents);
+  assert.deepEqual([...remaining.publicIds].sort(), [b.ref.id, c.ref.id, page.ref.id].sort());
+  assert.throws(() => parseSiteConfig({ ...site, views: [...site.views, { ...site.views.at(-1)!, id: "duplicate", path: "/collections/TOPIC-c" }] }), /地址冲突/);
 });
 
 test("友链校验重复标识并只公开已发布条目", () => {
@@ -20,5 +53,11 @@ test("友链校验重复标识并只公开已发布条目", () => {
 });
 
 test("模板清单拒绝未声明的内容类型", () => {
-  assert.throws(() => parseTemplateManifest({ version: 1, templates: [{ id: "bad", label: "坏模板", kind: "collection", kinds: ["unknown"], capabilities: {}, fields: [] }] }), /内容类型无效/);
+  assert.throws(() => parseTemplateManifest({ version: 2, templates: [{ id: "bad", label: "坏模板", renderer: "documents", kinds: ["unknown"], capabilities: {} }] }), /文档类型无效/);
+});
+
+test("公开路径不能覆盖另一详情的静态文件名", () => {
+  const site = fixtureSite();
+  const documents = [document("doc_intro", "note", "intro"), document("doc_collision", "note", "intro.html")];
+  assert.throws(() => planSiteRoutes(site, resolveSitePresentation(site, defaultSiteTemplateManifest(), documents), documents, 0), /公开地址冲突/);
 });

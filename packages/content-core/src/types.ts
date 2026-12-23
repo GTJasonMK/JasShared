@@ -48,22 +48,6 @@ export interface DiaryDay {
   error?: string;
 }
 
-export interface TemplateCapabilities {
-  pagination?: boolean;
-  categoryFilter?: boolean;
-  tagFilter?: boolean;
-  series?: boolean;
-  related?: boolean;
-}
-export interface TemplateDescriptor {
-  id: string;
-  label: string;
-  kind: "collection" | "detail" | "page";
-  kinds: PublishableDocumentKind[];
-  capabilities: TemplateCapabilities;
-  fields: string[];
-}
-export interface TemplateManifest { version: 1; templates: TemplateDescriptor[] }
 export interface CollectionRule {
   kinds?: PublishableDocumentKind[];
   categories?: string[];
@@ -72,17 +56,6 @@ export interface CollectionRule {
   includeDescendants?: boolean;
 }
 export interface CollectionItem { ref: ContentRef; pinned: boolean; order: number }
-export interface ContentCollection {
-  id: string;
-  slug: string;
-  title: string;
-  description: string;
-  enabled: boolean;
-  templateId: string;
-  pageSize: number;
-  rule?: CollectionRule;
-  manualItems: CollectionItem[];
-}
 export interface Friend {
   id: string;
   name: string;
